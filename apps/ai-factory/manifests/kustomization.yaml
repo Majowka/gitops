@@ -8,8 +8,8 @@ namespace: ai-factory
 resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=d506621874f2f47fba0b064a375bf34cbf31add6
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=d506621874f2f47fba0b064a375bf34cbf31add6
+  - https://github.com/Majowka/ai-software-factory//agents?ref=4af4a3e8c5940800843d4edb143c33c516f21a95
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=4af4a3e8c5940800843d4edb143c33c516f21a95
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
@@ -70,6 +70,17 @@ patches:
   - target:
       kind: RoleBinding
       name: llm-slots
+    patch: |-
+      - op: test
+        path: /subjects/0/name
+        value: pipeline
+      - op: replace
+        path: /subjects/0/namespace
+        value: ai-factory
+  # Same for run-resume: report-failure (SA pipeline) reads its run's TaskRuns and pods to decide on an automatic resume
+  - target:
+      kind: RoleBinding
+      name: run-resume
     patch: |-
       - op: test
         path: /subjects/0/name
