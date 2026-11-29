@@ -39,7 +39,7 @@ patches:
       - op: replace
         path: /spec/jobTemplate/spec/template/spec/containers/0/env/4/value
         value: "2"
-  # Run pruner: ~13 runs/h with a 10Gi local-path work volume each on 38G root disks; with 3 h retention the
+  # Run pruner (and run log): ~13 runs/h with a 10Gi local-path work volume each on 38G root disks; with 3 h retention the
   # workers went back to DiskPressure (2026-11-25), so finished runs (pods, logs, PVCs) go after 1 h, keeping 5.
   - target:
       kind: CronJob
@@ -61,6 +61,10 @@ patches:
                         value: "1"
                       - name: KEEP_LAST
                         value: "5"
+                      # Run log (one JSON per finished run) in the private R2 bucket factory-run-log; S3 key in the
+                      # Secret factory-run-log (created by hand, Infisical infra-platform/prod /platform/cloudflare R2_FACTORY_RUN_LOG_*)
+                      - name: RUN_LOG_URL
+                        value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
   # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
   # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
   - target:
