@@ -23,7 +23,7 @@ nowy NodeClaim -> VM na PVE -> węzeł Ready.
 
 ## Znane ryzyka PoC
 
-- Realnym limitem jest dysk `local-lvm` (20 GB na VM): na testowym PVE ok. 66 GiB na dwóch węzłach (.22, .23) i 171 GiB na czterech pozostałych, wolne ok. 50-170 GiB na węzeł, czyli ok. 2-3 VM na .22/.23 i ok. 8 na reszcie (razem ok. 30). Limit CPU (120 vCPU) nie jest tu wąskim gardłem.
+- Dyski VM leżą na współdzielonym storage `KRA-QNAP-01_HDD` (QNAP po FC, LVM na LUN 2 TiB, wspólny dla 6 węzłów, 20 GB na VM). `local-lvm` na PVE jest wyłączony i nie jest używany. Limit CPU (120 vCPU) nie jest wąskim gardłem; pojemność to ok. 1,9 TiB wolnego miejsca (ponad 90 VM po 20 GB).
 
 - Instalatory Tailscale i k3s pobierane z internetu do pliku (sprawdzany shebang, bez `curl | sh`); k3s przypięty wersją, Tailscale bez pinu. Token k3s kasowany dopiero po udanej instalacji.
 

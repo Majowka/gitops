@@ -13,7 +13,7 @@ spec:
     name: ubuntu-noble
   bootDevice:
     size: 20G
-    storage: local-lvm
+    storage: KRA-QNAP-01_HDD
   tags:
     - kamil
     - karpenter
