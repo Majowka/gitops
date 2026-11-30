@@ -14,9 +14,38 @@ resources:
 images:
   - name: ghcr.io/majowka/factory-agent
     newTag: 31ccca24589a68b0795851e4325d95fd4977d492
+  # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
+  # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
+  - name: factory-agent-reviewer
+    newName: ghcr.io/majowka/factory-agent
+    digest: sha256:c2b1d62c5e563066d7946f652f3b9f58592aceeb6554599d0dca96c1ffe8dd9f  # = tag 31ccca24589a (2026-11-30)
 configurations:
   - tekton-images.yaml
 patches:
+  # pr-review-agent steps use the alias image `factory-agent-reviewer` (pinned by digest in `images:` above). `test` ops
+  # fail the build if the step order of the base Pipeline changes.
+  - target:
+      kind: Pipeline
+      name: pr-review-agent
+    patch: |-
+      - op: test
+        path: /spec/tasks/1/taskSpec/steps/0/name
+        value: prepare
+      - op: replace
+        path: /spec/tasks/1/taskSpec/steps/0/image
+        value: factory-agent-reviewer
+      - op: test
+        path: /spec/tasks/1/taskSpec/steps/1/name
+        value: review
+      - op: replace
+        path: /spec/tasks/1/taskSpec/steps/1/image
+        value: factory-agent-reviewer
+      - op: test
+        path: /spec/tasks/1/taskSpec/steps/2/name
+        value: publish
+      - op: replace
+        path: /spec/tasks/1/taskSpec/steps/2/image
+        value: factory-agent-reviewer
   # Requirements scan: hourly, only for issues labeled `requirements` in the repositories below. The `test` ops make
   # the patch fail (instead of patching the wrong variable) if the env order in the base CronJob changes.
   # MAX_OPEN 2: at most two open task issues per requirements issue, to keep the cluster load low.
