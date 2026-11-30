@@ -8,11 +8,11 @@ namespace: ai-factory
 resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=006af4049add8ec1a8d4ad78395c9cb04c13cc2c
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=006af4049add8ec1a8d4ad78395c9cb04c13cc2c
+  - https://github.com/Majowka/ai-software-factory//agents?ref=121e3bf206b1f6a73efc67bd8bc9e2ebec92bdae
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=121e3bf206b1f6a73efc67bd8bc9e2ebec92bdae
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set by hand: kubectl label ns ai-factory ai-factory/lease-guard=true).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=006af4049add8ec1a8d4ad78395c9cb04c13cc2c
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=121e3bf206b1f6a73efc67bd8bc9e2ebec92bdae
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
@@ -21,7 +21,7 @@ images:
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:bb03ad4b9e452e45a3444c483d254937201d8e889e4e570560fecc1af87ee77b  # = tag 4f90e094db98 (approve-gate, 2026-11-30)
+    digest: sha256:9a32a86af991a4b2c5b33b0bc4521b3d14d80309bde895328b71fb0e60e2c179  # = tag 121e3bf206b1 (approve-gate carry-over, 2026-11-30)
 configurations:
   - tekton-images.yaml
 patches:
