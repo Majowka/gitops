@@ -1,0 +1,10 @@
+# Cap on the ConfigMaps of the namespace (same as deploy/k3s/resourcequota-configmaps.yaml of ai-software-factory): every signed
+# issues / pull_request / projects_v2_item delivery creates a wake-up ConfigMap wake-<delivery id>. reconcile deletes them within
+# seconds and drops any older than 10 minutes, but while it is down they pile up; this keeps a flood of deliveries from filling etcd.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: configmaps
+spec:
+  hard:
+    count/configmaps: "500"
