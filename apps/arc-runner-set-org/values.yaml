@@ -167,8 +167,8 @@ template:
         # using 96Ki"). Measured peaks 2026-11-25 (mesh-manager burst):
         # /var/lib/docker 4.4-4.6 GB backend tests, 5.8 GB bridge-stack smoke
         # (incl. 1.74 GB build cache); _work up to 1.1 GB; dind-externals 0.63 GB.
-        # Pod-level limit = sum of container limits (16Gi) >= sum of emptyDir
-        # sizeLimits (10Gi + 3Gi + small ones), so a runaway job evicts only
+        # Pod-level limit = sum of container limits (24Gi: dind 20Gi + runner
+        # 4Gi) >= sum of emptyDir sizeLimits (20Gi + 3Gi + small ones), so a runaway job evicts only
         # its own pod. Requests (8Gi per pod) reflect a typical heavy job so
         # the scheduler stops stacking several onto one 38 GB node.
         resources:
@@ -178,7 +178,7 @@ template:
             ephemeral-storage: "6Gi"
           limits:
             memory: "1500Mi"
-            ephemeral-storage: "12Gi"
+            ephemeral-storage: "20Gi"
         env:
           - name: DOCKER_GROUP_GID
             value: "123"
@@ -286,11 +286,13 @@ template:
     volumes:
       - name: dind-sock
         emptyDir: {}
-      # Docker data root (images, containers, build cache). sizeLimit ~1.7x
-      # the measured 5.8 GB peak; exceeding it evicts only this runner pod.
+      # Docker data root (images, containers, build cache). Raised 10Gi -> 20Gi
+      # (2026-11-30): the mesh-manager devcontainer build (`devcontainer up`,
+      # PR 6562) exceeded 10Gi and the runner pod was evicted mid-job.
+      # Exceeding it evicts only this runner pod.
       - name: dind-storage
         emptyDir:
-          sizeLimit: 10Gi
+          sizeLimit: 20Gi
       - name: work
         emptyDir:
           sizeLimit: 3Gi
