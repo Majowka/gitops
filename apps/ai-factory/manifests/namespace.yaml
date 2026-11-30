@@ -3,5 +3,5 @@ kind: Namespace
 metadata:
   name: ai-factory
   labels:
-    # Binds the Lease guard (ValidatingAdmissionPolicy tekton/lease-guard of ai-software-factory, deployed by hand) to this namespace only
+    # Binds the Lease guard (ValidatingAdmissionPolicy tekton/lease-guard of ai-software-factory, a source in kustomization.yaml) to this namespace only
     ai-factory/lease-guard: "true"
