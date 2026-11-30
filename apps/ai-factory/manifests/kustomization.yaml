@@ -8,8 +8,8 @@ namespace: ai-factory
 resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=6da26bc07b170f5afbca8e7315458f8cdadc54fc
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=6da26bc07b170f5afbca8e7315458f8cdadc54fc
+  - https://github.com/Majowka/ai-software-factory//agents?ref=ac9078d74c5a802f583e86790bdc43dc0c27b14a
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=ac9078d74c5a802f583e86790bdc43dc0c27b14a
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
@@ -35,16 +35,16 @@ patches:
         path: /spec/tasks/1/taskSpec/steps/0/image
         value: factory-agent-reviewer
       - op: test
-        path: /spec/tasks/1/taskSpec/steps/1/name
+        path: /spec/tasks/2/taskSpec/steps/0/name
         value: review
       - op: replace
-        path: /spec/tasks/1/taskSpec/steps/1/image
+        path: /spec/tasks/2/taskSpec/steps/0/image
         value: factory-agent-reviewer
       - op: test
-        path: /spec/tasks/1/taskSpec/steps/2/name
+        path: /spec/tasks/3/taskSpec/steps/0/name
         value: publish
       - op: replace
-        path: /spec/tasks/1/taskSpec/steps/2/image
+        path: /spec/tasks/3/taskSpec/steps/0/image
         value: factory-agent-reviewer
   # Requirements scan: hourly, only for issues labeled `requirements` in the repositories below. The `test` ops make
   # the patch fail (instead of patching the wrong variable) if the env order in the base CronJob changes.
