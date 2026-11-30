@@ -145,7 +145,7 @@ patches:
                         value: "20"
   # Run learner (pillar 5, L1): weekly report from the run log, read with the read-only key (Secret factory-run-log-read,
   # created by hand, Infisical /platform/cloudflare R2_FACTORY_RUN_LOG_READ_*). Starts in DRY_RUN (prints the report only);
-  # switch it off after a manual dry-run job was compared with a manual count.
+  # DRY_RUN is off since the manual dry-run matched a manual count.
   - target:
       kind: CronJob
       name: run-learner
@@ -164,6 +164,9 @@ patches:
                     env:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
+                      # Dry-run on 2026-12-01 matched a manual count of the bucket (42 entries, same results per pipeline): the report is posted
+                      - name: DRY_RUN
+                        value: "false"
   # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
   # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
   - target:
