@@ -62,6 +62,13 @@ patches:
       - op: replace
         path: /spec/steps/0/computeResources/limits/memory
         value: 6Gi
+      # request 1Gi -> 3Gi: the scheduler counts only the request, so a verify must not land on a node that has no room
+      - op: test
+        path: /spec/steps/0/computeResources/requests/memory
+        value: 1Gi
+      - op: replace
+        path: /spec/steps/0/computeResources/requests/memory
+        value: 3Gi
   # Requirements scan: hourly, only for issues labeled `requirements` in the repositories below. The `test` ops make
   # the patch fail (instead of patching the wrong variable) if the env order in the base CronJob changes.
   # MAX_OPEN 2: at most two open task issues per requirements issue, to keep the cluster load low.
