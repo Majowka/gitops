@@ -35,16 +35,16 @@ patches:
         path: /spec/tasks/1/taskSpec/steps/0/image
         value: factory-agent-reviewer
       - op: test
-        path: /spec/tasks/1/taskSpec/steps/1/name
+        path: /spec/tasks/2/taskSpec/steps/0/name
         value: review
       - op: replace
-        path: /spec/tasks/1/taskSpec/steps/1/image
+        path: /spec/tasks/2/taskSpec/steps/0/image
         value: factory-agent-reviewer
       - op: test
-        path: /spec/tasks/1/taskSpec/steps/2/name
+        path: /spec/tasks/3/taskSpec/steps/0/name
         value: publish
       - op: replace
-        path: /spec/tasks/1/taskSpec/steps/2/image
+        path: /spec/tasks/3/taskSpec/steps/0/image
         value: factory-agent-reviewer
   # Requirements scan: hourly, only for issues labeled `requirements` in the repositories below. The `test` ops make
   # the patch fail (instead of patching the wrong variable) if the env order in the base CronJob changes.
