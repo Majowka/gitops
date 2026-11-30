@@ -8,8 +8,8 @@ namespace: ai-factory
 resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=20cce932ea0e203ee7298f483b7944d66e05bef7
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=20cce932ea0e203ee7298f483b7944d66e05bef7
+  - https://github.com/Majowka/ai-software-factory//agents?ref=4f90e094db982c557c0ef342202951a4983b2e00
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=4f90e094db982c557c0ef342202951a4983b2e00
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
@@ -18,7 +18,7 @@ images:
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:c2b1d62c5e563066d7946f652f3b9f58592aceeb6554599d0dca96c1ffe8dd9f  # = tag 31ccca24589a (2026-11-30)
+    digest: sha256:bb03ad4b9e452e45a3444c483d254937201d8e889e4e570560fecc1af87ee77b  # = tag 4f90e094db98 (approve-gate, 2026-11-30)
 configurations:
   - tekton-images.yaml
 patches:
