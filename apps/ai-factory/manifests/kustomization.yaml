@@ -17,7 +17,7 @@ resources:
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 31ccca24589a68b0795851e4325d95fd4977d492
+    newTag: 9f8742e118c3806ae30470b3ba846eaf7b1c46c9
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
