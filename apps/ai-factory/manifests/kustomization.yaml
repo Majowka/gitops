@@ -11,6 +11,9 @@ resources:
   - resourcequota-configmaps.yaml
   - https://github.com/Majowka/ai-software-factory//agents?ref=7e3c52db0c8e2f499a418cf1e75562966e4fa28e
   - https://github.com/Majowka/ai-software-factory//tekton?ref=7e3c52db0c8e2f499a418cf1e75562966e4fa28e
+  # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
+  # labelled ai-factory/lease-guard=true (set in namespace.yaml).
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=7e3c52db0c8e2f499a418cf1e75562966e4fa28e
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
@@ -19,7 +22,7 @@ images:
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:c2b1d62c5e563066d7946f652f3b9f58592aceeb6554599d0dca96c1ffe8dd9f  # = tag 31ccca24589a (2026-11-30)
+    digest: sha256:9a32a86af991a4b2c5b33b0bc4521b3d14d80309bde895328b71fb0e60e2c179  # = tag 121e3bf206b1 (approve-gate carry-over, 2026-11-30)
 configurations:
   - tekton-images.yaml
 patches:
