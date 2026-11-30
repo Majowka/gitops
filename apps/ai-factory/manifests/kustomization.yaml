@@ -94,6 +94,28 @@ patches:
                       # Secret factory-run-log (created by hand, Infisical infra-platform/prod /platform/cloudflare R2_FACTORY_RUN_LOG_*)
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
+  # Webhook replay (lost deliveries of the factory route): observation ended on 2026-11-30 (2 clean ticks, watch read in full),
+  # replays are on. MAX_PAGES 20: the 6 h read window is ~870 deliveries of the App, close to the default 1000.
+  - target:
+      kind: CronJob
+      name: webhook-replay
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: webhook-replay
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: replay
+                    env:
+                      - name: DRY_RUN
+                        value: "false"
+                      - name: MAX_PAGES
+                        value: "20"
   # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
   # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
   - target:
