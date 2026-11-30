@@ -8,8 +8,8 @@ namespace: ai-factory
 resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=fb1e4079055385070614538766e1cba1a795460d
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=fb1e4079055385070614538766e1cba1a795460d
+  - https://github.com/Majowka/ai-software-factory//agents?ref=6da26bc07b170f5afbca8e7315458f8cdadc54fc
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=6da26bc07b170f5afbca8e7315458f8cdadc54fc
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
