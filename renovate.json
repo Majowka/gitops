@@ -32,6 +32,11 @@
       "automerge": false
     },
     {
+      "description": "AI factory image (ghcr.io/majowka/factory-agent): the tag is a commit pin bumped with the manifests, and the reviewer pin (factory-agent-reviewer, by digest) may only move in a reviewed PR with the deployed -> pinned diff. Do not track.",
+      "matchPackageNames": ["ghcr.io/majowka/factory-agent"],
+      "enabled": false
+    },
+    {
       "description": "ARC runner image — custom image rebuilt weekly; do not track.",
       "matchPackageNames": ["ghcr.io/majowka/arc-runner"],
       "enabled": false
