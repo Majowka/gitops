@@ -1,0 +1,6 @@
+# Factory configuration of this repository (ai-software-factory: docs/factory-yaml.md). Read only from the default branch.
+version: 1
+
+# Skills pack for GitOps manifests (kustomize, ArgoCD, pins). Allowed by the operator (FACTORY_ALLOWED_SKILL_PACKS).
+skills:
+  packs: [gitops]
