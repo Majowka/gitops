@@ -1,0 +1,31 @@
+name: kustomize
+
+# Required check of the approve-gate (REVIEW_REQUIRED_CHECKS "Majowka/gitops:kustomize"): every kustomization of the
+# repository builds. No `paths:` filter on purpose (a required check that is never created leaves the PR "Expected").
+# pull_request (not pull_request_target), read-only token, GitHub-hosted runner (the repository is public).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  kustomize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: kustomize build of every kustomization.yaml
+        run: |
+          set -euo pipefail
+          kustomize version
+          mapfile -t dirs < <(find apps bootstrap -name kustomization.yaml -not -path '*/node_modules/*' -exec dirname {} \; | sort)
+          [ "${#dirs[@]}" -gt 0 ] || { echo "no kustomization.yaml found"; exit 1; }
+          for d in "${dirs[@]}"; do
+            echo "=== kustomize build $d"
+            kustomize build "$d" > /dev/null
+          done
