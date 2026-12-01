@@ -20,6 +20,14 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: ai-factory
+  # run-learner writes the issues it created into this ConfigMap (excluded from its own statistics); the base ships it
+  # with items "[]", so a self-heal would wipe the registry after every report.
+  ignoreDifferences:
+    - kind: ConfigMap
+      name: run-learner-registry
+      namespace: ai-factory
+      jsonPointers:
+        - /data/items
   syncPolicy:
     automated:
       prune: true
@@ -27,6 +35,7 @@ spec:
     syncOptions:
       - CreateNamespace=false
       - ServerSideApply=true
+      - RespectIgnoreDifferences=true
     retry:
       # first sync can start before apps/tekton has its CRDs and webhooks ready
       limit: 10
