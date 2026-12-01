@@ -22,7 +22,7 @@ images:
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:47f85b1ef199125a9a078a473a23dff7cfd6b75f40cd491b982d1e3a7f67e5bf  # = tag 9f8742e118c3 (loader of .factory/factory.yaml, .factory/ in B_PREFIXES; moved by Renovate #262, reviewed in this PR)
+    digest: sha256:47f85b1ef199125a9a078a473a23dff7cfd6b75f40cd491b982d1e3a7f67e5bf  # = tag 9f8742e118c3 (loader of .factory/factory.yaml, .factory/ in B_PREFIXES; moved by Renovate #262 without the review; diff 121e3bf -> 9f8742e in gitops#282)
 configurations:
   - tekton-images.yaml
 patches:
