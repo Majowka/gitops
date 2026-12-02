@@ -47,6 +47,15 @@ data:
           - {key: tool_input, action: delete}
           - {key: tool_result, action: delete}
           - {key: error, action: delete}
+      # The same keys when they arrive as resource attributes (attributes/redact only touches records and datapoints)
+      resource/redact:
+        attributes:
+          - {key: user.email, action: delete}
+          - {key: user.account_uuid, action: delete}
+          - {key: user.account_id, action: delete}
+          - {key: user.id, action: delete}
+          - {key: organization.id, action: delete}
+          - {key: session.id, action: delete}
       batch:
         timeout: 10s
     exporters:
@@ -62,11 +71,11 @@ data:
       pipelines:
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, attributes/redact, batch]
+          processors: [memory_limiter, resource/redact, attributes/redact, batch]
           exporters: [otlphttp/grafana]
         logs:
           receivers: [otlp]
-          processors: [memory_limiter, attributes/redact, batch]
+          processors: [memory_limiter, resource/redact, attributes/redact, batch]
           exporters: [otlphttp/grafana]
 ---
 apiVersion: apps/v1
