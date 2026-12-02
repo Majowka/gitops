@@ -226,3 +226,15 @@ patches:
       - op: replace
         path: /subjects/0/namespace
         value: ai-factory
+  # Live switch of the task reconciler: `@ai size` / `@ai go` commands (agents/reconcile/commands.sh) observe -> enforce.
+  # Decision of Kamil 2026-12-02. Rollback: set the value back to observe (or off). `test` op fails the build if the base changes.
+  - target:
+      kind: ConfigMap
+      name: reconcile-mode
+    patch: |-
+      - op: test
+        path: /data/commands
+        value: observe
+      - op: replace
+        path: /data/commands
+        value: enforce
