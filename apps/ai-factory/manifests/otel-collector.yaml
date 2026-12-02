@@ -1,0 +1,136 @@
+# OTLP collector for the native OpenTelemetry of Claude Code in factory runs (ai-software-factory#214, FACTORY_OTLP_ENDPOINT).
+# Agent pods send OTLP/HTTP here without any credential; this Deployment redacts and forwards to the Grafana Cloud OTLP gateway
+# (stack majowka, region prod-eu-west-2). The token never reaches the agent process. Ready-made OpenTelemetry Collector (contrib),
+# no custom code.
+# Secret factory-otlp (key user = Grafana Cloud instance id, key token = Infisical infra-platform/prod GRAFANA_OTLP_TOKEN, policy
+# otlp-write) is created by hand; without it the pod does not start and nothing else is affected (agents keep running, the
+# telemetry stays off until FACTORY_OTLP_ENDPOINT is set).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-collector
+  labels:
+    app.kubernetes.io/name: otel-collector
+data:
+  config.yaml: |
+    extensions:
+      basicauth/grafana:
+        client_auth:
+          username: ${env:GRAFANA_OTLP_USER}
+          password: ${env:GRAFANA_OTLP_TOKEN}
+      health_check:
+        endpoint: 0.0.0.0:13133
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 200
+        spike_limit_mib: 50
+      # Redaction: what identifies a person or carries content. The agent already has prompts and tool details switched off
+      # (OTEL_LOG_USER_PROMPTS=0, OTEL_LOG_TOOL_DETAILS=0); this drops them again in case a flag is ever turned on, plus the
+      # account, organisation and session identifiers and free-text errors (paths, repo names).
+      attributes/redact:
+        actions:
+          - {key: user.email, action: delete}
+          - {key: user.account_uuid, action: delete}
+          - {key: user.account_id, action: delete}
+          - {key: user.id, action: delete}
+          - {key: organization.id, action: delete}
+          - {key: session.id, action: delete}
+          - {key: prompt, action: delete}
+          - {key: prompt.id, action: delete}
+          - {key: tool_parameters, action: delete}
+          - {key: tool_input, action: delete}
+          - {key: tool_result, action: delete}
+          - {key: error, action: delete}
+      batch:
+        timeout: 10s
+    exporters:
+      otlphttp/grafana:
+        endpoint: https://otlp-gateway-prod-eu-west-2.grafana.net/otlp
+        auth:
+          authenticator: basicauth/grafana
+    service:
+      extensions: [basicauth/grafana, health_check]
+      telemetry:
+        metrics:
+          level: none
+      pipelines:
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, attributes/redact, batch]
+          exporters: [otlphttp/grafana]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, attributes/redact, batch]
+          exporters: [otlphttp/grafana]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: otel-collector
+  labels:
+    app.kubernetes.io/name: otel-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: otel-collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: otel-collector
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.116.1
+          args: ["--config=/conf/config.yaml"]
+          env:
+            - name: GRAFANA_OTLP_USER
+              valueFrom:
+                secretKeyRef: {name: factory-otlp, key: user}
+            - name: GRAFANA_OTLP_TOKEN
+              valueFrom:
+                secretKeyRef: {name: factory-otlp, key: token}
+          ports:
+            - {name: otlp-http, containerPort: 4318}
+          readinessProbe:
+            httpGet: {path: /, port: 13133}
+          livenessProbe:
+            httpGet: {path: /, port: 13133}
+            initialDelaySeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {cpu: 200m, memory: 256Mi}
+          volumeMounts:
+            - {name: conf, mountPath: /conf, readOnly: true}
+      volumes:
+        - name: conf
+          configMap:
+            name: otel-collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  labels:
+    app.kubernetes.io/name: otel-collector
+spec:
+  selector:
+    app.kubernetes.io/name: otel-collector
+  ports:
+    - {name: otlp-http, port: 4318, targetPort: otlp-http}

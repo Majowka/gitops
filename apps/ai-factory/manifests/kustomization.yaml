@@ -15,6 +15,7 @@ resources:
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
   - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=2072fb201f78fc3611bae0f78cc7e056c50579dd
   - cloudflared.yaml
+  - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
     newTag: ea3d754d353fdcef149b2f36c2da36bf4e75975d
