@@ -77,6 +77,11 @@ data:
           receivers: [otlp]
           processors: [memory_limiter, resource/redact, attributes/redact, batch]
           exporters: [otlphttp/grafana]
+        # Claude Code traces (beta, switched on in the agent with OTEL_TRACES_EXPORTER): spans carry the same attribute keys
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, resource/redact, attributes/redact, batch]
+          exporters: [otlphttp/grafana]
 ---
 apiVersion: apps/v1
 kind: Deployment
