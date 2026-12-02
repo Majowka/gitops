@@ -17,12 +17,12 @@ resources:
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 8f20eb4fadd246f6e02ec22fdf8b3dc0a67b86e1
+    newTag: de4ab40faa37e91ce2032f17099f749fced137f1
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:5cad9a6a781b3e24a71e77b7886765218f04d980fe6163933a3de3f2a340afa6  # = tag 8f20eb4fadd2 (core skill, record-run debug upload; 2026-12-02)
+    digest: sha256:c368940070f11ebee9aa40b4b39fa534f8a87a9b7cecd4ae7f6aa9b16d529628  # = tag de4ab40faa37 (approve-gate default-allow mode, \Z regex; 2026-12-02)
 configurations:
   - tekton-images.yaml
 patches:
