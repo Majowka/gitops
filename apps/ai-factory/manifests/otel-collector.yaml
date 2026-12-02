@@ -2,8 +2,8 @@
 # Agent pods send OTLP/HTTP here without any credential; this Deployment redacts and forwards to the Grafana Cloud OTLP gateway
 # (stack majowka, region prod-eu-west-2). The token never reaches the agent process. Ready-made OpenTelemetry Collector (contrib),
 # no custom code.
-# Secret factory-otlp (key user = Grafana Cloud instance id, key token = Infisical infra-platform/prod GRAFANA_OTLP_TOKEN, policy
-# otlp-write) is created by hand; without it the pod does not start and nothing else is affected (agents keep running, the
+# Secret factory-otlp (keys url = OTLP gateway, e.g. https://otlp-gateway-prod-eu-west-2.grafana.net/otlp, user = Grafana Cloud
+# instance id, token = a dedicated factory token with write scopes) is created by hand; without it the pod does not start and nothing else is affected (agents keep running, the
 # telemetry stays off until FACTORY_OTLP_ENDPOINT is set).
 apiVersion: v1
 kind: ConfigMap
@@ -51,7 +51,7 @@ data:
         timeout: 10s
     exporters:
       otlphttp/grafana:
-        endpoint: https://otlp-gateway-prod-eu-west-2.grafana.net/otlp
+        endpoint: ${env:GRAFANA_OTLP_URL}
         auth:
           authenticator: basicauth/grafana
     service:
@@ -96,6 +96,9 @@ spec:
           image: otel/opentelemetry-collector-contrib:0.116.1
           args: ["--config=/conf/config.yaml"]
           env:
+            - name: GRAFANA_OTLP_URL
+              valueFrom:
+                secretKeyRef: {name: factory-otlp, key: url}
             - name: GRAFANA_OTLP_USER
               valueFrom:
                 secretKeyRef: {name: factory-otlp, key: user}
