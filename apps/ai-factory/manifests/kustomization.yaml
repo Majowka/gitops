@@ -9,15 +9,15 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=dca0dd09ddb6b23df30c6689cf30390aa4da4179
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=dca0dd09ddb6b23df30c6689cf30390aa4da4179
+  - https://github.com/Majowka/ai-software-factory//agents?ref=6d810fc02abdf346a31be85cc35d6b5cbb3c3179
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=6d810fc02abdf346a31be85cc35d6b5cbb3c3179
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=dca0dd09ddb6b23df30c6689cf30390aa4da4179
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=6d810fc02abdf346a31be85cc35d6b5cbb3c3179
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: de4ab40faa37e91ce2032f17099f749fced137f1
+    newTag: 6d810fc02abdf346a31be85cc35d6b5cbb3c3179
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
