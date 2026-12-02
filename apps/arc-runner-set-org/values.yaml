@@ -240,19 +240,21 @@ template:
     containers:
       - name: runner
         image: ghcr.io/majowka/arc-runner:latest
-        # See the sizing note on the dind container above. Memory request kept at
-        # 1024Mi to preserve node bin-packing (typical jobs use <= 520Mi). Limit
+        # See the sizing note on the dind container above. Memory limit
         # raised to 4096Mi to allow memory bursting for CodeQL and heavy AST
         # passes (fixes netbox-wg#1546 / gitops#136). No CPU limit (bursting intended).
         # Request raised 1024Mi -> 2048Mi (2026-10-26): with 2.5Gi pod requests
         # the scheduler packed 3 pods on one 8Gi LDC worker whose limits sum to
         # ~16Gi; k3s-worker6 ran out of memory and hung (VM 212). Pod requests are
         # now 3.5Gi (runner 2048Mi + dind 1500Mi), so at most 2 pods per 8Gi worker.
+        # Request = limit 4096Mi (2026-12-02): two such pods (limits 11Gi) still
+        # exhausted k3s-worker5 (guest global OOM, NotReady). The pod now requests
+        # 5596Mi: one per 8Gi worker, two per 16Gi worker.
         # Ephemeral storage: see the note on the dind container.
         resources:
           requests:
             cpu: "500m"
-            memory: "2048Mi"
+            memory: "4096Mi"
             ephemeral-storage: "2Gi"
           limits:
             memory: "4096Mi"
