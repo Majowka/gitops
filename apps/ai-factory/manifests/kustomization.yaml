@@ -9,23 +9,35 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=f9502e473a6b69ea13be7dc0de991996a246668c
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=f9502e473a6b69ea13be7dc0de991996a246668c
+  - https://github.com/Majowka/ai-software-factory//agents?ref=5063ca3243c382c6740981a1218e16a953995f4a
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=5063ca3243c382c6740981a1218e16a953995f4a
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=f9502e473a6b69ea13be7dc0de991996a246668c
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=5063ca3243c382c6740981a1218e16a953995f4a
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 567ba8b3003f0115141d350a662d2e2a88712e07
+    newTag: 6d810fc02abdf346a31be85cc35d6b5cbb3c3179
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:457b04e4c90f4f74c28c6eaea24494856ab5f3ef7803d657292b1780094e25c8  # = tag 567ba8b3003f (skills core in the image: review-triage; 2026-12-01)
+    digest: sha256:c368940070f11ebee9aa40b4b39fa534f8a87a9b7cecd4ae7f6aa9b16d529628  # = tag de4ab40faa37 (approve-gate default-allow mode, \Z regex; 2026-12-02)
 configurations:
   - tekton-images.yaml
 patches:
+  # PipelineRuns inherit the annotations of their Pipeline (and its Argo tracking id), so Argo CD lists every run in the
+  # app tree and one failed run (e.g. engine quota used up) turned the whole app Degraded. A run's result is not the
+  # health of the deployment: leave runs out of it (failures are reported on the PR/issue and in the run log).
+  - target:
+      kind: Pipeline
+    patch: |-
+      apiVersion: tekton.dev/v1
+      kind: Pipeline
+      metadata:
+        name: any
+        annotations:
+          argocd.argoproj.io/ignore-healthcheck: "true"
   # pr-review-agent steps use the alias image `factory-agent-reviewer` (pinned by digest in `images:` above). `test` ops
   # fail the build if the step order of the base Pipeline changes.
   - target:
@@ -62,7 +74,7 @@ patches:
         value: verify
       - op: test
         path: /spec/steps/0/computeResources/limits/memory
-        value: 3Gi
+        value: 4Gi
       - op: replace
         path: /spec/steps/0/computeResources/limits/memory
         value: 6Gi
@@ -108,6 +120,8 @@ patches:
       spec:
         jobTemplate:
           spec:
+            # A failed Job otherwise stays until failedJobsHistoryLimit (3) newer failures: remove it after 3 days
+            ttlSecondsAfterFinished: 259200
             template:
               spec:
                 containers:
