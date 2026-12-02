@@ -9,11 +9,11 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=de4ab40faa37e91ce2032f17099f749fced137f1
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=de4ab40faa37e91ce2032f17099f749fced137f1
+  - https://github.com/Majowka/ai-software-factory//agents?ref=dca0dd09ddb6b23df30c6689cf30390aa4da4179
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=dca0dd09ddb6b23df30c6689cf30390aa4da4179
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=de4ab40faa37e91ce2032f17099f749fced137f1
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=dca0dd09ddb6b23df30c6689cf30390aa4da4179
   - cloudflared.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
