@@ -264,6 +264,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: zproxy-k3s-1
+  annotations:
+    # roll the second proxy only after zproxy-k3s-0 is healthy
+    argocd.argoproj.io/sync-wave: "1"
   namespace: monitoring
   labels:
     app: zproxy-k3s
