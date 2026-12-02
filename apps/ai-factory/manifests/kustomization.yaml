@@ -26,6 +26,18 @@ images:
 configurations:
   - tekton-images.yaml
 patches:
+  # PipelineRuns inherit the annotations of their Pipeline (and its Argo tracking id), so Argo CD lists every run in the
+  # app tree and one failed run (e.g. engine quota used up) turned the whole app Degraded. A run's result is not the
+  # health of the deployment: leave runs out of it (failures are reported on the PR/issue and in the run log).
+  - target:
+      kind: Pipeline
+    patch: |-
+      apiVersion: tekton.dev/v1
+      kind: Pipeline
+      metadata:
+        name: any
+        annotations:
+          argocd.argoproj.io/ignore-healthcheck: "true"
   # pr-review-agent steps use the alias image `factory-agent-reviewer` (pinned by digest in `images:` above). `test` ops
   # fail the build if the step order of the base Pipeline changes.
   - target:
@@ -108,6 +120,8 @@ patches:
       spec:
         jobTemplate:
           spec:
+            # A failed Job otherwise stays until failedJobsHistoryLimit (3) newer failures: remove it after 3 days
+            ttlSecondsAfterFinished: 259200
             template:
               spec:
                 containers:
