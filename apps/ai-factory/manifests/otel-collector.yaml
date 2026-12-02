@@ -84,6 +84,9 @@ metadata:
   name: otel-collector
   labels:
     app.kubernetes.io/name: otel-collector
+  annotations:
+    # Reloader (apps/reloader): restart when the Secret factory-otlp or the ConfigMap otel-collector changes (token rotation)
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   selector:
