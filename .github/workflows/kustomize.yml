@@ -6,11 +6,15 @@ name: kustomize
 
 on:
   pull_request:
+    # labeled/unlabeled: adding `canary-skip` to a blocked PR re-runs the check
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
 permissions:
   contents: read
+  pull-requests: read
+  statuses: read
 
 jobs:
   kustomize:
@@ -19,6 +23,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: kustomize build of every kustomization.yaml
         run: |
           set -euo pipefail
@@ -33,3 +38,13 @@ jobs:
         run: |
           bash scripts/check-factory-pin-test.sh
           bash scripts/check-factory-pin.sh
+      - name: A factory pin needs a good smoke run (observation stage, no status passes)
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          bash scripts/check-canary-gate-test.sh
+          bash scripts/check-canary-gate.sh
