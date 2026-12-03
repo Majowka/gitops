@@ -29,3 +29,7 @@ jobs:
             echo "=== kustomize build $d"
             kustomize build "$d" > /dev/null
           done
+      - name: AI factory pin is consistent (refs equal, image tag not older than the config that needs it)
+        run: |
+          bash scripts/check-factory-pin-test.sh
+          bash scripts/check-factory-pin.sh
