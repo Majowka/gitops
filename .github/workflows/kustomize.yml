@@ -6,6 +6,8 @@ name: kustomize
 
 on:
   pull_request:
+    # labeled/unlabeled: adding `canary-skip` to a blocked PR re-runs the check
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 

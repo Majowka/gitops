@@ -29,4 +29,11 @@ STATE=success run >/dev/null || fail "pin bump after a good canary refused"
 STATE=none run >/dev/null || fail "pin bump without any canary status refused"
 STATE=pending run >/dev/null || fail "pin bump with a pending canary refused"
 STATE=failure LABELS="x canary-skip" run >/dev/null || fail "canary-skip ignored"
+# only the newTag changes (also as an unindented list item: "- newTag:" must not hide from the gate)
+git -C "$r" reset -q --hard "$base"; echo y >> "$r/other.txt"; git -C "$r" commit -qam other
+sed -i "s/b\{40\}/$(printf 'd%.0s' {1..40})/" "$k"; git -C "$r" commit -qam tag
+STATE=failure run >/dev/null && fail "newTag-only bump after a failed canary passed"
+git -C "$r" reset -q --hard "$base"; sed -i 's/^  - newTag:/- newTag:/' "$k"; git -C "$r" commit -qam style
+sed -i "s/b\{40\}/$(printf 'e%.0s' {1..40})/" "$k"; git -C "$r" commit -qam tag2
+STATE=failure run >/dev/null && fail "bump of an unindented '- newTag:' after a failed canary passed"
 echo "ok: check-canary-gate.sh"
