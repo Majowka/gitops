@@ -1,0 +1,44 @@
+# Keeps the factory-agent image (1.4 GB) on every node. Runs wait for the pull of that image twice per run
+# (load-factory-config and verify): about 2:45 of a 10 minute run (pr-comment-agent-i7359661328, 2026-12-02). The image
+# is rewritten by `images:` in kustomization.yaml, so a pin bump moves this DaemonSet to the new tag and every node pulls
+# it right after the deploy instead of inside the first run. The pod only sleeps.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: factory-agent-prepull
+  labels:
+    app.kubernetes.io/name: factory-agent-prepull
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: factory-agent-prepull
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 100%
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: factory-agent-prepull
+    spec:
+      terminationGracePeriodSeconds: 0
+      automountServiceAccountToken: false
+      containers:
+        - name: prepull
+          image: ghcr.io/majowka/factory-agent
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 4Mi
+            limits:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
