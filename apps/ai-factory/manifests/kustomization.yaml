@@ -9,11 +9,11 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=7ec787a25f3d3622f52eecedb76c0a77ab853f2a
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=7ec787a25f3d3622f52eecedb76c0a77ab853f2a
+  - https://github.com/Majowka/ai-software-factory//agents?ref=4adc6fa3f6a6f8f1e2946aeab356397da87630a9
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=4adc6fa3f6a6f8f1e2946aeab356397da87630a9
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=7ec787a25f3d3622f52eecedb76c0a77ab853f2a
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=4adc6fa3f6a6f8f1e2946aeab356397da87630a9
   - cloudflared.yaml
   - otel-collector.yaml
 images:
@@ -240,3 +240,37 @@ patches:
       - op: replace
         path: /data/commands
         value: enforce
+  # Claude Code telemetry (#214/#215): endpoint of the in-cluster OTLP collector (otel-collector.yaml). The collector holds the
+  # Grafana Cloud token (Secret factory-otlp, created by hand) and redacts; without that Secret the collector is not ready and the
+  # export fails open. Rollback: set the value back to empty.
+  - target:
+      kind: ConfigMap
+      name: agent-config
+    patch: |-
+      - op: test
+        path: /data/telemetry.env
+        value: |
+          FACTORY_OTLP_ENDPOINT=
+      - op: replace
+        path: /data/telemetry.env
+        value: |
+          FACTORY_OTLP_ENDPOINT=http://otel-collector.ai-factory.svc:4318
+  # Lesson candidates (MODE=candidates, #218): reads the run log (R2) like the daily and weekly jobs. Starts in DRY_RUN (default true).
+  - target:
+      kind: CronJob
+      name: run-learner-candidates
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: run-learner-candidates
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: learner
+                    env:
+                      - name: RUN_LOG_URL
+                        value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
