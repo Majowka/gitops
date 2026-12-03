@@ -30,6 +30,10 @@ spec:
           cm:
             url: "https://argocd.tail07246.ts.net"
             users.anonymous.enabled: "false"
+            # Brak webhooka GitHub (Argo tylko w tailnecie): polling repo co ~60-70 s zamiast 120-180 s,
+            # żeby pin po merge wdrażał się w ok. minutę bez ręcznego refreshu.
+            timeout.reconciliation: 60s
+            timeout.reconciliation.jitter: 10s
         server:
           service:
             type: ClusterIP
