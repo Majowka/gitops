@@ -1,0 +1,48 @@
+# Warm pool prototype: two sleeping pods of the factory-agent image (same tag as apps/ai-factory, prepulled on every node).
+# No secrets, no service account token, nothing of the factory is touched.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-sandbox-pilot
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxTemplate
+metadata:
+  name: factory-agent
+  namespace: agent-sandbox-pilot
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  podTemplate:
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: agent
+          image: ghcr.io/majowka/factory-agent:1cebf1efe52191aa95bd46ee2a0cc75f813e57df
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: extensions.agents.x-k8s.io/v1beta1
+kind: SandboxWarmPool
+metadata:
+  name: factory-agent
+  namespace: agent-sandbox-pilot
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  replicas: 2
+  sandboxTemplateRef:
+    name: factory-agent
