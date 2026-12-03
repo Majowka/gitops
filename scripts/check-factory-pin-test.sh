@@ -2,7 +2,12 @@
 # Test of check-factory-pin.sh against a local factory repo.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
+w="$(mktemp -d)"
+# git's background gc / maintenance (started after a commit or clone) can still write into the repository while it is removed:
+# "rm: cannot remove .git: Directory not empty". Switch it off and retry the removal.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false
+cleanup() { local i; for i in 1 2 3 4 5; do rm -rf "$w" 2>/dev/null && return 0; sleep 1; done; rm -rf "$w" || true; }
+trap cleanup EXIT
 f="$w/factory"; git init -q "$f"; git -C "$f" config user.email t@t; git -C "$f" config user.name t
 mkdir -p "$f/.github/workflows" "$f/agents/skills" "$f/tekton"
 echo 'on:

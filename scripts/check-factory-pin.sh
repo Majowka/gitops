@@ -14,8 +14,10 @@ refs="$(grep -oE 'Majowka/ai-software-factory//[^ ?]+\?ref=[0-9a-f]{40}' "$k" | 
 ref="$refs"
 tag="$(awk '/name: ghcr.io\/majowka\/factory-agent/ {f=1; next} f && /newTag:/ {print $2; exit}' "$k")"
 [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: no newTag (40 hex) for ghcr.io/majowka/factory-agent in $k" >&2; exit 1; }
-w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
-git clone -q --filter=blob:none --no-checkout "$repo" "$w/f"
+w="$(mktemp -d)"
+cleanup() { local i; for i in 1 2 3 4 5; do rm -rf "$w" 2>/dev/null && return 0; sleep 1; done; rm -rf "$w" || true; }
+trap cleanup EXIT
+git clone -q -c gc.auto=0 -c maintenance.auto=false --filter=blob:none --no-checkout "$repo" "$w/f"
 git -C "$w/f" cat-file -e "$ref^{commit}" 2>/dev/null || { echo "FAIL: ref $ref is not in the factory repo" >&2; exit 1; }
 git -C "$w/f" cat-file -e "$tag^{commit}" 2>/dev/null || { echo "FAIL: newTag $tag is not in the factory repo" >&2; exit 1; }
 git -C "$w/f" merge-base --is-ancestor "$tag" "$ref" || { echo "FAIL: newTag ${tag:0:7} is not an ancestor of ref ${ref:0:7}: image newer than the config" >&2; exit 1; }
