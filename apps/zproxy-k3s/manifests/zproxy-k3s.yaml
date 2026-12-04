@@ -181,7 +181,7 @@ spec:
           # run the same digest so registry-side updates can't silently diverge
           # their behaviour again. Update intentionally via PR when upgrading.
           # Tag kept for human readability; digest is what Kubernetes actually uses.
-          image: zabbix/zabbix-proxy-sqlite3:7.0-alpine-latest@sha256:af920211d4a57ea2e04e867eabd8899cbc7b3c641b86fb84fcd458207c3c50cd
+          image: zabbix/zabbix-proxy-sqlite3:7.4-alpine-latest@sha256:7c81398c163391788be647154e5a6c24c5bad2e1054d67653e5f5e0cd9b2548c
           ports:
             - containerPort: 10051
               name: zbx-proxy
@@ -311,7 +311,7 @@ spec:
           # run the same digest so registry-side updates can't silently diverge
           # their behaviour again. Update intentionally via PR when upgrading.
           # Tag kept for human readability; digest is what Kubernetes actually uses.
-          image: zabbix/zabbix-proxy-sqlite3:7.0-alpine-latest@sha256:af920211d4a57ea2e04e867eabd8899cbc7b3c641b86fb84fcd458207c3c50cd
+          image: zabbix/zabbix-proxy-sqlite3:7.4-alpine-latest@sha256:7c81398c163391788be647154e5a6c24c5bad2e1054d67653e5f5e0cd9b2548c
           ports:
             - containerPort: 10051
               name: zbx-proxy
