@@ -30,7 +30,7 @@ data:
         keepalive_timeout 65;
 
         proxy_cache_path /cache levels=1:2 keys_zone=apt:50m
-                         max_size=10g inactive=30d
+                         max_size=2500m inactive=30d
                          use_temp_path=off;
 
         # DNS resolver — pod has dnsConfig 1.1.1.1, so nginx sees real upstream IPs
