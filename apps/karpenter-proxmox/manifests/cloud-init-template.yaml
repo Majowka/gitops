@@ -35,6 +35,23 @@ stringData:
       - path: /root/.k3stok
         permissions: '0600'
         content: {{ get .Values "K3sToken" | quote }}
+      - path: /etc/systemd/system/tailscale-logout.service
+        permissions: '0644'
+        content: |
+          [Unit]
+          Description=Logout Tailscale ephemeral node on shutdown
+          After=tailscaled.service network-online.target
+          Requires=tailscaled.service
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/bin/true
+          ExecStop=/usr/bin/tailscale logout
+          TimeoutStopSec=15
+
+          [Install]
+          WantedBy=multi-user.target
       - path: /usr/local/bin/join-k3s.sh
         permissions: '0755'
         content: |
@@ -46,6 +63,8 @@ stringData:
           sh "$TMP/ts-install.sh"
           tailscale up --auth-key=file:/root/.tskey --hostname={{ .Metadata.Hostname }} --accept-dns=false --timeout=120s
           shred -u /root/.tskey
+          systemctl daemon-reload
+          systemctl enable --now tailscale-logout.service
           TSIP=$(tailscale ip -4 | head -1)
           curl -fsSL -o "$TMP/k3s-install.sh" https://get.k3s.io
           [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!'
