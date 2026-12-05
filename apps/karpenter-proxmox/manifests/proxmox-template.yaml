@@ -1,5 +1,6 @@
 # Szablon VM tworzony i utrzymywany przez provider: obraz Ubuntu noble importowany do `local:import`,
-# szablon na każdym węźle PVE na `KRA-QNAP-01_HDD` (współdzielony LVM po FC, QNAP). Sieć `kamilsim` (SDN Simple, SNAT na węźle), adresy z puli IPAM.
+# szablon na `KRA-QNAP-01_HDD` (współdzielony LVM po FC, QNAP). Sieć `kamilpoc` (EVPN/VXLAN VNI 100099,
+# MTU 1450, 10.99.0.0/24), adresy z DHCP na `maj-kra01-rt01` (`10.99.0.100-250`, bez IPAM providera).
 apiVersion: karpenter.proxmox.sinextra.dev/v1alpha1
 kind: ProxmoxTemplate
 metadata:
@@ -24,13 +25,8 @@ spec:
   network:
     - name: net0
       model: virtio
-      bridge: kamilsim
-      mtu: 1500
-      # pula IPAM providera (adres sieci, nie hosta); brama = adres mostu SDN
-      address4: 10.98.0.0/24
-      gateway4: 10.98.0.1
-      dnsServers:
-        - 10.50.0.101
+      bridge: kamilpoc
+      mtu: 1450
   tags:
     - kamil
     - karpenter
