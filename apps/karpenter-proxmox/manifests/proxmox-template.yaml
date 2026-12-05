@@ -1,32 +1,16 @@
-# Szablon VM tworzony i utrzymywany przez provider: obraz Ubuntu noble importowany do `local:import`,
-# szablon na `KRA-QNAP-01_HDD` (współdzielony LVM po FC, QNAP). Sieć `kamilpoc` (EVPN/VXLAN VNI 100099,
-# MTU 1450, 10.99.0.0/24), adresy z DHCP na `maj-kra01-rt01` (`10.99.0.100-250`, bez IPAM providera).
+# Niezarządzany szablon VM na każdym z 6 węzłów PVE (`kra-proxmox-21..26`, VMID `1021`–`1026`)
+# na współdzielonym storage `KRA-QNAP-01_HDD` (sieć EVPN/VXLAN `kamilpoc`, MTU 1450, DHCP).
+# Workaround dla ograniczenia `ProxmoxTemplate` + `shared: 1` w v0.17.0 (`zones: 1`,
+# upstream: https://github.com/sergelogvinov/karpenter-provider-proxmox/issues/355).
 apiVersion: karpenter.proxmox.sinextra.dev/v1alpha1
-kind: ProxmoxTemplate
+kind: ProxmoxUnmanagedTemplate
 metadata:
-  name: ubuntu-noble
+  name: ubuntu-noble-kamil
   annotations:
     argocd.argoproj.io/sync-wave: "1"
 spec:
-  sourceImage:
-    url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-    imageName: ubuntu-noble-amd64.qcow2
-  storageIDs:
-    - local
-    - KRA-QNAP-01_HDD
-  machine: q35
-  agent:
-    enabled: true
-    type: virtio
-  cpu:
-    type: x86-64-v2-AES
-  vga:
-    type: serial0
-  network:
-    - name: net0
-      model: virtio
-      bridge: kamilpoc
-      mtu: 1450
+  region: kra
+  templateName: ubuntu-noble-kamil
   tags:
     - kamil
     - karpenter
