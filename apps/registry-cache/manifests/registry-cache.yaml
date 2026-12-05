@@ -65,7 +65,7 @@ spec:
       volumes:
         - name: registry-data
           emptyDir:
-            sizeLimit: 4Gi   # Sysclay: dyski 38 GB, DiskPressure 2026-11-25; po przekroczeniu pod jest evictowany i startuje z pustym cache
+            sizeLimit: 6Gi   # Sysclay: dyski 80 GB od 2026-12-03, realny working set ~2.2 GB; po przekroczeniu pod jest evictowany i startuje z pustym cache
 ---
 apiVersion: v1
 kind: Service
