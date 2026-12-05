@@ -16,15 +16,9 @@ stringData:
         {{ .Name }}:
           match:
             macaddress: {{ .MacAddr | lower | quote }}
-          addresses:
-    {{- range .Address4 }}
-            - {{ . | quote }}
-    {{- end }}
-          routes:
-            - to: default
-              via: {{ .Gateway4 }}
-          nameservers:
-            addresses: [10.50.0.101]
+          mtu: 1450
+          dhcp4: true
+          dhcp6: false
     {{- end }}
   user-data: |
     #cloud-config

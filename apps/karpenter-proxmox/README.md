@@ -1,7 +1,8 @@
 # karpenter-proxmox (PoC)
 
 Autoskalowanie workerów k3s przez Karpenter + provider Proxmox (`sergelogvinov/karpenter-provider-proxmox`,
-chart 0.7.1, app v0.17.0). Testowy klaster PVE `KRA-PROXMOXC-03` (region `kra`), sieć SDN `kamilsim` (10.98.0.0/24, SNAT).
+chart 0.7.1, app v0.17.0). Testowy klaster PVE `KRA-PROXMOXC-03` (region `kra`), sieć EVPN/VXLAN `kamilpoc`
+(VNI `100099`, `10.99.0.0/24`, MTU `1450`, DHCP `10.99.0.100-250` i masquerade na CHR `maj-kra01-rt01`).
 
 ## Założenia
 
