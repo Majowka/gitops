@@ -9,8 +9,8 @@ spec:
   placementStrategy:
     zoneBalance: Balanced
   instanceTemplateRef:
-    kind: ProxmoxTemplate
-    name: ubuntu-noble
+    kind: ProxmoxUnmanagedTemplate
+    name: ubuntu-noble-kamil
   bootDevice:
     size: 20G
     storage: KRA-QNAP-01_HDD
