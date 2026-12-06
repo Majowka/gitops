@@ -56,7 +56,7 @@ data:
           - {key: user.id, action: delete}
           - {key: organization.id, action: delete}
           - {key: session.id, action: delete}
-      # The low-cardinality factory.* resource attributes (pipeline, phase, repo, size, engine, task, model) also as datapoint attributes,
+      # The low-cardinality factory.* resource attributes (pipeline, phase, repo, size, engine) also as datapoint attributes,
       # so Grafana can filter and group metrics by them directly (resource attributes alone land only in target_info). The run id and the
       # PR number are never copied: they stay on the task event log only.
       transform/factory_labels:
