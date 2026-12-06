@@ -56,6 +56,19 @@ data:
           - {key: user.id, action: delete}
           - {key: organization.id, action: delete}
           - {key: session.id, action: delete}
+      # The low-cardinality factory.* resource attributes (pipeline, phase, repo, size, engine) also as datapoint attributes,
+      # so Grafana can filter and group metrics by them directly (resource attributes alone land only in target_info). The run id and the
+      # PR number are never copied: they stay on the task event log only.
+      transform/factory_labels:
+        error_mode: ignore
+        metric_statements:
+          - context: datapoint
+            statements:
+              - set(attributes["factory_pipeline"], resource.attributes["factory.pipeline"]) where resource.attributes["factory.pipeline"] != nil
+              - set(attributes["factory_phase"], resource.attributes["factory.phase"]) where resource.attributes["factory.phase"] != nil
+              - set(attributes["factory_repo"], resource.attributes["factory.repo"]) where resource.attributes["factory.repo"] != nil
+              - set(attributes["factory_size"], resource.attributes["factory.size"]) where resource.attributes["factory.size"] != nil
+              - set(attributes["factory_engine"], resource.attributes["factory.engine"]) where resource.attributes["factory.engine"] != nil
       batch:
         timeout: 10s
     exporters:
@@ -71,7 +84,7 @@ data:
       pipelines:
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, resource/redact, attributes/redact, batch]
+          processors: [memory_limiter, resource/redact, attributes/redact, transform/factory_labels, batch]
           exporters: [otlphttp/grafana]
         logs:
           receivers: [otlp]
