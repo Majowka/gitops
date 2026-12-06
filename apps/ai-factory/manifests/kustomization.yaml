@@ -277,8 +277,9 @@ patches:
                     env:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
-  # Smoke run (factory-canary, #243/#246): nightly 02:41 UTC on Majowka/factory-canary. DRY_RUN stays true (no commit status written, the
-  # gate sees no status) until the first manual runs are checked; then DRY_RUN=false here.
+  # Smoke run (factory-canary, #243/#246): nightly 02:41 UTC on Majowka/factory-canary. DRY_RUN=false: the result is written as the commit
+  # status factory/canary on the default branch of Majowka/gitops (the gate of check-canary-gate.sh reads it). Verified by a manual run:
+  # pass in 762 s, status written. Rollback: DRY_RUN back to "true" (no status, the gate sees none).
   - target:
       kind: CronJob
       name: factory-canary
@@ -289,3 +290,12 @@ patches:
         name: factory-canary
       spec:
         suspend: false
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: canary
+                    env:
+                      - name: DRY_RUN
+                        value: "false"
