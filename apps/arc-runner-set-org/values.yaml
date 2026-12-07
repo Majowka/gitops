@@ -217,16 +217,18 @@ template:
           - -c
           - |
             sleep 3
+            EXTRA_HOSTS=/tmp/cache-hosts
+            echo "# runner-cache-hosts" > "$EXTRA_HOSTS"
             ZONE=$(cat /zone-info/zone 2>/dev/null || echo "vrtx")
             CACHE_HOST="registry-cache-gcr-${ZONE}.arc-runners.svc.cluster.local"
             CACHE_IP=$(getent hosts "$CACHE_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
             if [ -n "$CACHE_IP" ] && wget -q --spider --timeout=2 "http://${CACHE_HOST}:5000/v2/" 2>/dev/null; then
-              echo "${CACHE_IP} mirror.gcr.io" >> /etc/hosts
+              echo "${CACHE_IP} mirror.gcr.io" >> "$EXTRA_HOSTS"
             fi
             MCR_CACHE_HOST="registry-cache-mcr-${ZONE}.arc-runners.svc.cluster.local"
             MCR_CACHE_IP=$(getent hosts "$MCR_CACHE_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
             if [ -n "$MCR_CACHE_IP" ] && wget -q --spider --timeout=2 "http://${MCR_CACHE_HOST}:5000/v2/" 2>/dev/null; then
-              echo "${MCR_CACHE_IP} mcr.microsoft.com" >> /etc/hosts
+              echo "${MCR_CACHE_IP} mcr.microsoft.com" >> "$EXTRA_HOSTS"
             fi
             # Docker Hub: tylko registry-mirrors z daemon.json. Nie nadpisuj
             # registry-1.docker.io w /etc/hosts: cache nie słucha na 443, więc
@@ -238,12 +240,21 @@ template:
               for h in archive.ubuntu.com security.ubuntu.com ports.ubuntu.com \
                         ubuntu.task.gda.pl ftp.task.gda.pl ftp.man.poznan.pl \
                         ftp.icm.edu.pl deb.debian.org security.debian.org; do
-                echo "${APT_IP} ${h}" >> /etc/hosts
+                echo "${APT_IP} ${h}" >> "$EXTRA_HOSTS"
               done
               echo "apt-cache: zone=${ZONE} svcIP=${APT_IP} — hosts configured"
             else
               echo "apt-cache: zone=${ZONE} no healthy endpoint — direct internet"
             fi
+            # kubelet regenerates /etc/hosts whenever it creates another
+            # container in the pod, so entries added once are lost if the
+            # runner container starts late (slow image pull). Keep re-adding.
+            (
+              while true; do
+                grep -qxF "# runner-cache-hosts" /etc/hosts || { cat "$EXTRA_HOSTS" >> /etc/hosts; echo "cache-hosts: wpisy dopisane do /etc/hosts"; }
+                sleep 1
+              done
+            ) &
             exec dockerd --host=unix:///var/run/docker.sock --group=$DOCKER_GROUP_GID
         volumeMounts:
           - name: dind-sock
