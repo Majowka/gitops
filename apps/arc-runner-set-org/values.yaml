@@ -88,8 +88,7 @@ template:
                 "registry-cache-gcr-${ZONE}.arc-runners.svc.cluster.local:5000",
                 "registry-cache-mcr-${ZONE}.arc-runners.svc.cluster.local:5000",
                 "mirror.gcr.io",
-                "mcr.microsoft.com",
-                "registry-1.docker.io"
+                "mcr.microsoft.com"
               ],
               "mtu": 1230,
               "default-network-opts": {
@@ -202,11 +201,10 @@ template:
             if [ -n "$MCR_CACHE_IP" ] && wget -q --spider --timeout=2 "http://${MCR_CACHE_HOST}:5000/v2/" 2>/dev/null; then
               echo "${MCR_CACHE_IP} mcr.microsoft.com" >> /etc/hosts
             fi
-            DOCKER_CACHE_HOST="registry-cache-${ZONE}.arc-runners.svc.cluster.local"
-            DOCKER_CACHE_IP=$(getent hosts "$DOCKER_CACHE_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
-            if [ -n "$DOCKER_CACHE_IP" ] && wget -q --spider --timeout=2 "http://${DOCKER_CACHE_HOST}:5000/v2/" 2>/dev/null; then
-              echo "${DOCKER_CACHE_IP} registry-1.docker.io" >> /etc/hosts
-            fi
+            # Docker Hub: tylko registry-mirrors z daemon.json. Nie nadpisuj
+            # registry-1.docker.io w /etc/hosts: cache nie słucha na 443, więc
+            # fallback dockerd (np. referrers) wisi 60 s na każdym pullu i pull
+            # kończy się "short read ... got 0" (mesh-manager#7131).
             APT_HOST="apt-cache-${ZONE}.arc-runners.svc.cluster.local"
             APT_IP=$(getent hosts "$APT_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
             if [ -n "$APT_IP" ] && wget -q --spider --timeout=2 "http://${APT_HOST}:8080/healthz" 2>/dev/null; then

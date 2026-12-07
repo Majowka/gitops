@@ -27,7 +27,14 @@ images:
     newTag: $3
 YAML
 }
-run() { KUSTOMIZATION="$w/k.yaml" FACTORY_REPO="$f" bash "$here/check-factory-pin.sh" 2>&1; }
+# fake registry: file://<dir>/<tag>; curl reports 000 for file://, so a stub curl answers by the file's presence
+mkdir -p "$w/bin" "$w/reg"
+cat > "$w/bin/curl" <<'SH'
+#!/usr/bin/env bash
+url="${*: -1}"; if [ -e "${url#file://}" ]; then printf 200; else printf 404; fi
+SH
+chmod +x "$w/bin/curl"; touch "$w/reg/$a" "$w/reg/$b"
+run() { PATH="$w/bin:$PATH" IMAGE_TOKEN_URL="" IMAGE_MANIFEST_URL="file://$w/reg" KUSTOMIZATION="$w/k.yaml" FACTORY_REPO="$f" bash "$here/check-factory-pin.sh" 2>&1; }
 ok() { out="$(run)" || { echo "FAIL: refused: $*: $out" >&2; exit 1; }; }
 bad() { if out="$(run)"; then echo "FAIL: allowed: $1" >&2; exit 1; fi; grep -q "$2" <<<"$out" || { echo "FAIL: wrong reason for $1: $out" >&2; exit 1; }; }
 mk "$b" "$b" "$a"; ok "config-only change after the image"
@@ -35,4 +42,5 @@ mk "$a" "$a" "$a"; ok "same commit"
 mk "$d" "$d" "$a"; bad "a skill changed after the image" "files that build the agent image"
 mk "$b" "$d" "$a"; bad "two different refs" "different refs"
 mk "$a" "$a" "$b"; bad "newTag newer than ref" "not an ancestor"
+rm "$w/reg/$a"; mk "$a" "$a" "$a"; bad "tag without an image" "not in the registry"
 echo "ok: check-factory-pin.sh"

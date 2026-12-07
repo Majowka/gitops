@@ -9,24 +9,24 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=7cbfde999c620e83217bada2c60825b127235a26
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=7cbfde999c620e83217bada2c60825b127235a26
+  - https://github.com/Majowka/ai-software-factory//agents?ref=616d8581c2f0d4e64e5ca73e5d00bb65b179819e
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=616d8581c2f0d4e64e5ca73e5d00bb65b179819e
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=7cbfde999c620e83217bada2c60825b127235a26
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=616d8581c2f0d4e64e5ca73e5d00bb65b179819e
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=7cbfde999c620e83217bada2c60825b127235a26
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=616d8581c2f0d4e64e5ca73e5d00bb65b179819e
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 17fa34c8949ec8616224134726ca957aea1b9437
+    newTag: 616d8581c2f0d4e64e5ca73e5d00bb65b179819e
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:b7103b324510e308e6aacf4af6c23e2139a74643590ea3a098e29b06a94edb16  # = tag 17fa34c8949e (CI state decides the review verdict, #262; 2026-12-06)
+    digest: sha256:b8f4089c73d7f2a360754f8a9c1224b4cb79ecc3b3d33f937038ab962acd4cdd  # = tag a62d166742257 (slim image, #382; 2026-12-07)
 configurations:
   - tekton-images.yaml
 patches:
