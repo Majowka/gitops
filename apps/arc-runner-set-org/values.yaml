@@ -251,7 +251,7 @@ template:
             # runner container starts late (slow image pull). Keep re-adding.
             (
               while true; do
-                grep -qxF "# runner-cache-hosts" /etc/hosts || cat "$EXTRA_HOSTS" >> /etc/hosts
+                grep -qxF "# runner-cache-hosts" /etc/hosts || { cat "$EXTRA_HOSTS" >> /etc/hosts; echo "cache-hosts: wpisy dopisane do /etc/hosts"; }
                 sleep 1
               done
             ) &
