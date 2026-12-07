@@ -136,6 +136,15 @@ spec:
                   regex         = "arc-runners;;(?:container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_rss|container_cpu_cfs_periods_total|container_network_.*)"
                   action        = "drop"
                 }
+                // ai-factory: Tekton pods of the agent pipelines have unique names per run (series churn, the namespace
+                // is the biggest series consumer of the stack, 2026-12-07). Keep only OOM events and CPU throttling per
+                // pod; the Deployments of the factory (run-dispatcher, otel-collector, ...) keep everything.
+                rule {
+                  source_labels = ["namespace", "pod", "__name__"]
+                  separator     = ";"
+                  regex         = "ai-factory;(?:issue-agent|issue-comment-agent|pr-comment-agent|pr-review-agent|requirements-agent|triage-agent)-.*;(?:container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_memory_rss|container_cpu_cfs_periods_total|container_network_.*)"
+                  action        = "drop"
+                }
                 rule {
                   regex  = "id|name|image|__net|__cache"
                   action = "labeldrop"
@@ -207,6 +216,13 @@ spec:
                   source_labels = ["namespace", "__cache", "__name__"]
                   separator     = ";"
                   regex         = "arc-runners;;(?:kube_pod_info|kube_pod_container_status_ready|kube_pod_container_status_waiting_reason|kube_pod_container_resource_.*)"
+                  action        = "drop"
+                }
+                // ai-factory: the same for the ephemeral Tekton pods of the agent pipelines (restarts and last terminated reason stay)
+                rule {
+                  source_labels = ["namespace", "pod", "__name__"]
+                  separator     = ";"
+                  regex         = "ai-factory;(?:issue-agent|issue-comment-agent|pr-comment-agent|pr-review-agent|requirements-agent|triage-agent)-.*;(?:kube_pod_info|kube_pod_container_status_ready|kube_pod_container_status_waiting_reason|kube_pod_container_resource_.*)"
                   action        = "drop"
                 }
                 // labels that only add cardinality/noise (does not reduce the number of series)
