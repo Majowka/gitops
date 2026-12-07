@@ -26,7 +26,7 @@ images:
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
     newName: ghcr.io/majowka/factory-agent
-    digest: sha256:b7103b324510e308e6aacf4af6c23e2139a74643590ea3a098e29b06a94edb16  # = tag 17fa34c8949e (CI state decides the review verdict, #262; 2026-12-06)
+    digest: sha256:b8f4089c73d7f2a360754f8a9c1224b4cb79ecc3b3d33f937038ab962acd4cdd  # = tag a62d166742257 (slim image, #382; 2026-12-07)
 configurations:
   - tekton-images.yaml
 patches:
