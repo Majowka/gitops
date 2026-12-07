@@ -56,6 +56,12 @@ data:
           - {key: user.id, action: delete}
           - {key: organization.id, action: delete}
           - {key: session.id, action: delete}
+      # Grafana Cloud rejects samples with per_user_series_limit (stack-wide active series, 2026-12-06/07). factory.pod is a new value per
+      # run, so it multiplies every claude_code_* series by the number of runs: dropped from metrics only (logs keep it, the factory.task
+      # event has the run id).
+      resource/metrics_series:
+        attributes:
+          - {key: factory.pod, action: delete}
       batch:
         timeout: 10s
     exporters:
@@ -76,7 +82,7 @@ data:
       pipelines:
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, resource/redact, attributes/redact, batch]
+          processors: [memory_limiter, resource/redact, resource/metrics_series, attributes/redact, batch]
           exporters: [otlphttp/grafana, debug]
         logs:
           receivers: [otlp]
