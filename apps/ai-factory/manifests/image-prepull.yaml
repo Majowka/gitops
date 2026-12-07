@@ -2,6 +2,10 @@
 # (load-factory-config and verify): about 2:45 of a 10 minute run (pr-comment-agent-i7359661328, 2026-12-02). The image
 # is rewritten by `images:` in kustomization.yaml, so a pin bump moves this DaemonSet to the new tag and every node pulls
 # it right after the deploy instead of inside the first run. The pod only sleeps.
+# The Tekton helper images are kept the same way (2026-12-06: print-event waited 415 s for them on a fresh kamil-poc node):
+# entrypoint (init container of every step pod) and busybox (shell image) are set in the args of tekton-pipelines-controller,
+# ubi-minimal runs print-event. After a Tekton upgrade, update the entrypoint reference to the new args (a stale one only
+# costs the pull it was meant to save).
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -42,3 +46,36 @@ spec:
               drop: [ALL]
             seccompProfile:
               type: RuntimeDefault
+
+        - name: prepull-tekton-entrypoint
+          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.6.0@sha256:255ea8fadab1481fbd1e562d9ac7d4008cd9515de5f952647c8959028c8990a0
+          imagePullPolicy: IfNotPresent
+          # distroless: no sleep, so wait for a file that never appears
+          command: ["/ko-app/entrypoint", "-wait_file", "/tmp/never", "-entrypoint", "true", "--"]
+          resources:
+            requests: {cpu: 1m, memory: 4Mi}
+            limits: {cpu: 10m, memory: 32Mi}
+          securityContext: &sc
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+        - name: prepull-busybox
+          image: cgr.dev/chainguard/busybox@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "while :; do sleep 3600; done"]
+          resources:
+            requests: {cpu: 1m, memory: 2Mi}
+            limits: {cpu: 10m, memory: 16Mi}
+          securityContext: *sc
+        - name: prepull-ubi-minimal
+          image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "while :; do sleep 3600; done"]
+          resources:
+            requests: {cpu: 1m, memory: 2Mi}
+            limits: {cpu: 10m, memory: 16Mi}
+          securityContext: *sc
