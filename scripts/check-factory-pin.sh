@@ -41,4 +41,15 @@ if [ -n "$bad" ]; then
   echo "Pin newTag to the commit that built the image for ref (the last commit touching them)." >&2
   exit 1
 fi
+# 3. the tag exists in the registry (2026-12-07, gitops#414: newTag was a commit that did not build an image, so
+#    run-dispatcher was in ImagePullBackOff and every run stayed Pending). A config-only commit has no image.
+manifest_url="${IMAGE_MANIFEST_URL:-https://ghcr.io/v2/majowka/factory-agent/manifests}"
+token_url="${IMAGE_TOKEN_URL-https://ghcr.io/token?scope=repository:majowka/factory-agent:pull}"
+token=""
+[ -z "$token_url" ] || token="$(curl -fsS --retry 3 --max-time 20 "$token_url" | grep -oE '"token" *: *"[^"]+' | cut -d'"' -f4)"
+code="$(curl -sS --retry 3 --max-time 20 -o /dev/null -w '%{http_code}' -I ${token:+-H "Authorization: Bearer $token"}   -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'   "$manifest_url/$tag" || true)"
+case "$code" in
+  200) ;;
+  *) echo "FAIL: image ghcr.io/majowka/factory-agent:${tag:0:7} is not in the registry (HTTP $code). Pin newTag to a commit whose agent-image run succeeded." >&2; exit 1 ;;
+esac
 echo "ok: all refs ${ref:0:7}, newTag ${tag:0:7} is an ancestor and no image-building file changed since"
