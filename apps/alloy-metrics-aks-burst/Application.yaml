@@ -112,6 +112,13 @@ spec:
                   target_label  = "__net"
                   replacement   = "1"
                 }
+                // virtual interfaces seen by hostNetwork pods (CNI bridge, overlay, veth): they duplicate pod traffic
+                rule {
+                  source_labels = ["__name__", "interface"]
+                  separator     = ";"
+                  regex         = "container_network_.*;(?:cni|flannel|lxc|cilium|veth).*"
+                  action        = "drop"
+                }
                 // pod-level series only: drop cgroup roots and pause containers (except network series)
                 rule {
                   source_labels = ["container", "__net"]
@@ -202,8 +209,25 @@ spec:
               prometheus.relabel "ksm" {
                 rule {
                   source_labels = ["__name__"]
-                  regex         = "kube_pod_container_status_restarts_total|kube_pod_container_status_last_terminated_reason|kube_pod_container_status_waiting_reason|kube_pod_container_status_ready|kube_pod_info|kube_pod_container_resource_requests|kube_pod_container_resource_limits|kube_deployment_spec_replicas|kube_deployment_status_replicas_available|kube_daemonset_status_desired_number_scheduled|kube_daemonset_status_number_available|kube_statefulset_replicas|kube_statefulset_status_replicas_ready|kube_node_status_condition|kube_node_spec_unschedulable|kube_node_status_allocatable|kube_node_status_capacity|kube_persistentvolumeclaim_status_phase"
+                  regex         = "kube_pod_container_status_restarts_total|kube_pod_container_status_last_terminated_reason|kube_pod_container_status_waiting_reason|kube_pod_container_status_ready|kube_pod_info|kube_pod_container_resource_requests|kube_pod_container_resource_limits|kube_deployment_spec_replicas|kube_deployment_status_replicas_available|kube_daemonset_status_desired_number_scheduled|kube_daemonset_status_number_available|kube_statefulset_replicas|kube_statefulset_status_replicas_ready|kube_node_status_condition|kube_node_spec_unschedulable|kube_node_status_allocatable|kube_persistentvolumeclaim_status_phase"
                   action        = "keep"
+                }
+                // node conditions other than Ready: only status="true" is meaningful (alerts/dashboards query Ready in all states)
+                rule {
+                  source_labels = ["condition"]
+                  regex         = "Ready"
+                  target_label  = "__ready"
+                  replacement   = "1"
+                }
+                rule {
+                  source_labels = ["__name__", "status", "__ready"]
+                  separator     = ";"
+                  regex         = "kube_node_status_condition;(?:false|unknown);"
+                  action        = "drop"
+                }
+                rule {
+                  regex  = "__ready"
+                  action = "labeldrop"
                 }
                 // arc-runners: keep per-pod restarts and last terminated reason (OOM) for all pods, but only the
                 // registry/apt caches get the rest (ephemeral runner pods would add thousands of short-lived series).
