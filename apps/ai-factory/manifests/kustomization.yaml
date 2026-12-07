@@ -141,7 +141,7 @@ patches:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
   # Webhook replay (lost deliveries of the factory route): observation ended on 2026-11-30 (2 clean ticks, watch read in full),
-  # replays are on. MAX_PAGES 20: the 6 h read window is ~870 deliveries of the App, close to the default 1000.
+  # replays are on. MAX_PAGES is not overridden: the list is read by time (asf#450), the default 100 is only a safety limit.
   - target:
       kind: CronJob
       name: webhook-replay
@@ -160,8 +160,6 @@ patches:
                     env:
                       - name: DRY_RUN
                         value: "false"
-                      - name: MAX_PAGES
-                        value: "20"
   # Run learner (pillar 5, L1): weekly report from the run log, read with the read-only key (Secret factory-run-log-read,
   # created by hand, Infisical /platform/cloudflare R2_FACTORY_RUN_LOG_READ_*). Starts in DRY_RUN (prints the report only);
   # DRY_RUN is off since the manual dry-run matched a manual count.
