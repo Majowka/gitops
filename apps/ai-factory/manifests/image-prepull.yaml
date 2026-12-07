@@ -32,10 +32,10 @@ spec:
         - name: prepull-tekton-entrypoint
           image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.6.0@sha256:255ea8fadab1481fbd1e562d9ac7d4008cd9515de5f952647c8959028c8990a0
           imagePullPolicy: IfNotPresent
-          command: ["/ko-app/entrypoint", "init", "/ko-app/entrypoint", "/scratch/entrypoint"]
+          command: ["/ko-app/entrypoint", "init", "/ko-app/entrypoint", "/tekton/entrypoint"]
           volumeMounts:
             - name: scratch
-              mountPath: /scratch
+              mountPath: /tekton
           resources:
             requests: {cpu: 1m, memory: 4Mi}
             limits: {cpu: 100m, memory: 64Mi}
