@@ -40,6 +40,25 @@ listenerTemplate:
 template:
   spec:
     serviceAccountName: arc-runner
+    # Prefer static LDC/Sysclay workers; Karpenter (KRA, HDD) takes the
+    # overflow. Sync 8k writes measured 2026-12-07: ~1.5 MB/s on Sysclay vs
+    # 40-260 kB/s on most KRA nodes, which pushed real-integration shards
+    # past their 30 min timeout.
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: karpenter.sh/nodepool
+                  operator: DoesNotExist
+          # LDC disks are the fastest measured (~6.9 MB/s sync).
+          - weight: 50
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values: ["ldc"]
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
@@ -77,6 +96,14 @@ template:
               echo "WARNING: zone label missing on $NODE_NAME, defaulting to vrtx"
               ZONE="vrtx"
             fi
+            # Caches exist only for ldc, sysclay and vrtx. Any other zone (e.g.
+            # kra-proxmox-NN on Karpenter nodes) would point at a missing
+            # Service and pull straight from the internet. Use the sysclay
+            # cache there (measured from KRA: ~20 MB/s vs ~2.5 MB/s for ldc).
+            case "$ZONE" in
+              ldc|sysclay|vrtx) ;;
+              *) ZONE="sysclay" ;;
+            esac
             echo "$ZONE" > /zone-info/zone
             cat > /docker-config/daemon.json <<EOF
             {
