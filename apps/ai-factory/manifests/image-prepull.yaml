@@ -27,6 +27,29 @@ spec:
     spec:
       terminationGracePeriodSeconds: 0
       automountServiceAccountToken: false
+      initContainers:
+        # Distroless image without sleep: run the copy that Tekton's own `prepare` init container runs, then exit.
+        - name: prepull-tekton-entrypoint
+          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.6.0@sha256:255ea8fadab1481fbd1e562d9ac7d4008cd9515de5f952647c8959028c8990a0
+          imagePullPolicy: IfNotPresent
+          command: ["/ko-app/entrypoint", "init", "/ko-app/entrypoint", "/scratch/entrypoint"]
+          volumeMounts:
+            - name: scratch
+              mountPath: /scratch
+          resources:
+            requests: {cpu: 1m, memory: 4Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: scratch
+          emptyDir: {}
       containers:
         - name: prepull
           image: ghcr.io/majowka/factory-agent
@@ -47,14 +70,13 @@ spec:
             seccompProfile:
               type: RuntimeDefault
 
-        - name: prepull-tekton-entrypoint
-          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.6.0@sha256:255ea8fadab1481fbd1e562d9ac7d4008cd9515de5f952647c8959028c8990a0
+        - name: prepull-busybox
+          image: cgr.dev/chainguard/busybox@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
           imagePullPolicy: IfNotPresent
-          # distroless: no sleep, so wait for a file that never appears
-          command: ["/ko-app/entrypoint", "-wait_file", "/tmp/never", "-entrypoint", "true", "--"]
+          command: ["sh", "-c", "while :; do sleep 3600; done"]
           resources:
-            requests: {cpu: 1m, memory: 4Mi}
-            limits: {cpu: 10m, memory: 32Mi}
+            requests: {cpu: 1m, memory: 2Mi}
+            limits: {cpu: 10m, memory: 16Mi}
           securityContext: &sc
             allowPrivilegeEscalation: false
             runAsNonRoot: true
@@ -63,14 +85,6 @@ spec:
               drop: [ALL]
             seccompProfile:
               type: RuntimeDefault
-        - name: prepull-busybox
-          image: cgr.dev/chainguard/busybox@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
-          imagePullPolicy: IfNotPresent
-          command: ["sh", "-c", "while :; do sleep 3600; done"]
-          resources:
-            requests: {cpu: 1m, memory: 2Mi}
-            limits: {cpu: 10m, memory: 16Mi}
-          securityContext: *sc
         - name: prepull-ubi-minimal
           image: registry.access.redhat.com/ubi9/ubi-minimal:latest
           imagePullPolicy: IfNotPresent
