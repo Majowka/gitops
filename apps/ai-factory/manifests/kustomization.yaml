@@ -207,7 +207,7 @@ patches:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
-                        value: "true"
+                        value: "false"
   # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
   # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
   - target:
@@ -275,6 +275,8 @@ patches:
                 containers:
                   - name: learner
                     env:
+                      - name: DRY_RUN
+                        value: "false"
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
   # Smoke run (factory-canary, #243/#246): nightly 02:41 UTC on Majowka/factory-canary. DRY_RUN=false: the result is written as the commit
