@@ -62,6 +62,10 @@ data:
       resource/metrics_series:
         attributes:
           - {key: factory.pod, action: delete}
+      # The agent also sends factory.pod as a datapoint attribute (live check 2026-12-07: #422 alone left it on every series); both places.
+      attributes/metrics_series:
+        actions:
+          - {key: factory.pod, action: delete}
       batch:
         timeout: 10s
     exporters:
@@ -82,7 +86,7 @@ data:
       pipelines:
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, resource/redact, resource/metrics_series, attributes/redact, batch]
+          processors: [memory_limiter, resource/redact, resource/metrics_series, attributes/redact, attributes/metrics_series, batch]
           exporters: [otlphttp/grafana, debug]
         logs:
           receivers: [otlp]
