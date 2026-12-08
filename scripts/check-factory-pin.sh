@@ -22,7 +22,10 @@ git -C "$w/f" cat-file -e "$ref^{commit}" 2>/dev/null || { echo "FAIL: ref $ref 
 git -C "$w/f" cat-file -e "$tag^{commit}" 2>/dev/null || { echo "FAIL: newTag $tag is not in the factory repo" >&2; exit 1; }
 git -C "$w/f" merge-base --is-ancestor "$tag" "$ref" || { echo "FAIL: newTag ${tag:0:7} is not an ancestor of ref ${ref:0:7}: image newer than the config" >&2; exit 1; }
 # paths: of the image workflow at the ref (inline list `paths: [a, b/**]`)
-paths="$(git -C "$w/f" show "$ref:.github/workflows/agent-image.yml" | sed -nE 's/^ *paths: *\[(.*)\].*/\1/p' | head -1 | tr ',' '\n' | sed -E 's/^ *//; s/ *$//')"
+# (inline `paths: [a, b/**]` or a block list `paths:` + `- a`; the first `paths:` of the file, i.e. the push trigger)
+wf="$(git -C "$w/f" show "$ref:.github/workflows/agent-image.yml")"
+paths="$(sed -nE 's/^ *paths: *\[(.*)\].*/\1/p' <<<"$wf" | head -1 | tr ',' '\n' | sed -E 's/^ *//; s/ *$//')"
+[ -n "$paths" ] || paths="$(awk '/^ *paths: *$/ {f=1; next} f && /^ *- / {sub(/^ *- */, ""); sub(/ *(#.*)?$/, ""); print; next} f {exit}' <<<"$wf")"
 [ -n "$paths" ] || { echo "FAIL: cannot read paths: of agent-image.yml at ${ref:0:7}" >&2; exit 1; }
 changed="$(git -C "$w/f" diff --name-only "$tag" "$ref")"
 bad=""
