@@ -71,7 +71,7 @@ spec:
               type: RuntimeDefault
 
         - name: prepull-busybox
-          image: cgr.dev/chainguard/busybox@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
+          image: cgr.dev/chainguard/busybox@sha256:d384a5f2b5d623cac874d0533fca06ade29325dc57369b72617668c31f5473ef
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "while :; do sleep 3600; done"]
           resources:
