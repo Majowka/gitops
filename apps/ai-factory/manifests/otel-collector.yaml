@@ -62,28 +62,24 @@ data:
       resource/metrics_series:
         attributes:
           - {key: factory.pod, action: delete}
+      # The agent also sends factory.pod as a datapoint attribute (live check 2026-12-07: #422 alone left it on every series); both places.
+      attributes/metrics_series:
+        actions:
+          - {key: factory.pod, action: delete}
       batch:
         timeout: 10s
     exporters:
-      # Temporary diagnosis (metrics from agent pods stopped reaching Grafana after the 20:42Z restart on 2026-12-06): one log line per
-      # batch of metrics, no content. Remove once the cause is fixed.
-      debug:
-        verbosity: basic
       otlphttp/grafana:
         endpoint: ${env:GRAFANA_OTLP_URL}
         auth:
           authenticator: basicauth/grafana
     service:
       extensions: [basicauth/grafana, health_check]
-      telemetry:
-        # basic: otelcol_receiver_accepted_metric_points / otelcol_exporter_send_failed_metric_points on localhost:8888 (diagnosis, see above)
-        metrics:
-          level: basic
       pipelines:
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, resource/redact, resource/metrics_series, attributes/redact, batch]
-          exporters: [otlphttp/grafana, debug]
+          processors: [memory_limiter, resource/redact, resource/metrics_series, attributes/redact, attributes/metrics_series, batch]
+          exporters: [otlphttp/grafana]
         logs:
           receivers: [otlp]
           processors: [memory_limiter, resource/redact, attributes/redact, batch]
