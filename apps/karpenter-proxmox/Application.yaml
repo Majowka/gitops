@@ -15,7 +15,7 @@ spec:
   sources:
     - repoURL: ghcr.io/sergelogvinov/charts
       chart: karpenter-provider-proxmox
-      targetRevision: "0.7.1"
+      targetRevision: "0.7.2"
       helm:
         values: |
           replicaCount: 1
