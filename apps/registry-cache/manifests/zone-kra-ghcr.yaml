@@ -1,8 +1,66 @@
 ---
-# PoC: pull-through cache for ghcr.io, only for runners on the KRA Karpenter pool (apps/arc-runner-set-org writes
-# certs.d/ghcr.io/hosts.toml there). Anonymous until the Secret `ghcr-cache` (keys username, token with read:packages)
-# exists; private images then fall back to ghcr.io on the mirror's 404. With the Secret the cache serves those private
-# images without client auth, hence the NetworkPolicy. emptyDir: the cache is lost with the node.
+# PoC: caching proxy for ghcr.io, only for runners on the KRA Karpenter pool (apps/arc-runner-set-org writes
+# certs.d/ghcr.io/hosts.toml there). The proxy holds no credentials: the client's token is passed to ghcr.io, manifests
+# are never cached, and every blob request is first sent to ghcr.io. Only its redirect (= the client may read the blob)
+# leads to the cache, keyed by repository and digest. Job tokens travel to the proxy over in-cluster HTTP; nginx logs
+# only whether a token was present. emptyDir: the cache is lost with the node.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-cache-ghcr-kra
+  namespace: arc-runners
+data:
+  nginx.conf: |
+    worker_processes 2;
+    # crit: lower levels print upstream URLs, which carry signed download query strings
+    error_log /dev/stderr crit;
+    events {}
+    http {
+      map $http_authorization $has_auth { "" no; default yes; }
+      log_format cache '$time_iso8601 $request_method $uri status=$status auth=$has_auth cache=$upstream_cache_status bytes=$body_bytes_sent';
+      access_log /dev/stdout cache;
+      proxy_cache_path /cache keys_zone=blobs:20m max_size=12g inactive=14d use_temp_path=off;
+      resolver 10.43.0.10 ipv6=off valid=60s;
+
+      server {
+        listen 5000;
+        proxy_ssl_server_name on;
+        proxy_buffer_size 32k;
+        proxy_buffers 8 32k;
+        proxy_read_timeout 300s;
+        set $ghcr ghcr.io;
+
+        # pull only: push goes straight to ghcr.io (hosts.toml capabilities)
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+
+        location = /healthz { access_log off; return 200; }
+
+        location ~ ^/v2/(?<repo>.+)/blobs/(?<digest>sha256:[a-f0-9]+)$ {
+          proxy_pass https://$ghcr;
+          proxy_set_header Host ghcr.io;
+          proxy_intercept_errors on;
+          error_page 302 307 = @blob;
+        }
+        location @blob {
+          set $target $upstream_http_location;
+          proxy_pass $target;
+          proxy_set_header Authorization "";
+          proxy_set_header Host $proxy_host;
+          proxy_cache blobs;
+          proxy_cache_key "$repo@$digest";
+          proxy_cache_valid 200 14d;
+          proxy_cache_lock on;
+          proxy_cache_lock_timeout 300s;
+          proxy_cache_lock_age 300s;
+          proxy_ignore_headers Cache-Control Expires Set-Cookie;
+        }
+        location / {
+          proxy_pass https://$ghcr;
+          proxy_set_header Host ghcr.io;
+        }
+      }
+    }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,6 +68,8 @@ metadata:
   namespace: arc-runners
   labels:
     app: registry-cache-ghcr-kra
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 1
   strategy:
@@ -26,36 +86,24 @@ spec:
         karpenter.sh/nodepool: kamil-poc
       automountServiceAccountToken: false
       containers:
-        - name: registry
-          image: registry:3
-          env:
-            - name: REGISTRY_PROXY_REMOTEURL
-              value: https://ghcr.io
-            # The Secret is read only at start: restart the Deployment after creating it.
-            - name: REGISTRY_PROXY_USERNAME
-              valueFrom:
-                secretKeyRef: {name: ghcr-cache, key: username, optional: true}
-            - name: REGISTRY_PROXY_PASSWORD
-              valueFrom:
-                secretKeyRef: {name: ghcr-cache, key: token, optional: true}
-            - name: REGISTRY_HTTP_DEBUG_ADDR
-              value: :5001
-            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED
-              value: "true"
+        - name: nginx
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           ports:
             - {containerPort: 5000, name: registry}
-            - {containerPort: 5001, name: metrics}
           readinessProbe:
-            httpGet: {path: /v2/, port: 5000}
-            initialDelaySeconds: 5
+            httpGet: {path: /healthz, port: 5000}
             periodSeconds: 10
           resources:
             requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 5Gi}
             limits: {memory: 512Mi}
           volumeMounts:
-            - {name: registry-data, mountPath: /var/lib/registry}
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: cache, mountPath: /cache}
       volumes:
-        - name: registry-data
+        - name: config
+          configMap:
+            name: registry-cache-ghcr-kra
+        - name: cache
           emptyDir:
             sizeLimit: 15Gi
 ---
@@ -70,7 +118,6 @@ spec:
     app: registry-cache-ghcr-kra
   ports:
     - {name: registry, port: 5000, targetPort: 5000}
-    - {name: metrics, port: 5001, targetPort: 5001}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -84,7 +131,8 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
-        - podSelector: {}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: gha-runner-scale-set
       ports:
         - {port: 5000}
-        - {port: 5001}
