@@ -162,6 +162,8 @@ metadata:
   namespace: arc-runners
 spec:
   type: ClusterIP
+  # Fixed: KRA Karpenter nodes point containerd at this address (apps/karpenter-proxmox cloud-init registries.yaml).
+  clusterIP: 10.43.92.98
   selector:
     app: registry-cache-ghcr-kra
   ports:
@@ -179,10 +181,11 @@ spec:
       app: registry-cache-ghcr-kra
   policyTypes: [Ingress]
   ingress:
+    # Runners and node containerd (a node reaching a pod on another node arrives from the pod CIDR). The proxy holds
+    # no credentials: a blob is served only after ghcr.io accepted the caller's own token.
     - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: gha-runner-scale-set
+        - ipBlock:
+            cidr: 10.42.0.0/16
       ports:
         - {port: 5000}
     - from:
