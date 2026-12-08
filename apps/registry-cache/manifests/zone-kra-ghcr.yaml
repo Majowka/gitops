@@ -10,6 +10,30 @@ metadata:
   name: registry-cache-ghcr-kra
   namespace: arc-runners
 data:
+  metrics.sh: |
+    # Totals since pod start, rebuilt from the access log every 30 s. Blob lines carry cache=HIT|MISS.
+    while true; do
+      size=$(du -sk /cache 2>/dev/null | cut -f1)
+      awk -v size="${size:-0}" '
+        index($3, "/v2/") == 1 {
+          split("", f); for (i = 4; i <= NF; i++) { split($i, kv, "="); f[kv[1]] = kv[2] }
+          req++
+          if (f["status"] >= 500) e5++
+          if (f["status"] == 403) e403++
+          if (f["cache"] == "HIT") { hit++; hb += f["bytes"] }
+          else if (f["cache"] == "MISS" || f["cache"] == "EXPIRED") { miss++; mb += f["bytes"] }
+        }
+        END {
+          q = sprintf("%c", 34)
+          split("requests hit miss hit_bytes miss_bytes status_403 status_5xx cache_bytes", k, " ")
+          split(req+0 " " hit+0 " " miss+0 " " sprintf("%.0f", hb) " " sprintf("%.0f", mb) " " e403+0 " " e5+0 " " sprintf("%.0f", size*1024), v, " ")
+          out = "{"
+          for (i = 1; i <= 8; i++) out = out (i > 1 ? "," : "") q k[i] q ":" v[i]
+          print out "}"
+        }
+      ' /logs/access.log > /logs/metrics.tmp 2>/dev/null && mv /logs/metrics.tmp /logs/metrics.json
+      sleep 30
+    done
   nginx.conf: |
     worker_processes 2;
     # crit: lower levels print upstream URLs, which carry signed download query strings
@@ -19,8 +43,17 @@ data:
       map $http_authorization $has_auth { "" no; default yes; }
       log_format cache '$time_iso8601 $request_method $uri status=$status auth=$has_auth cache=$upstream_cache_status bytes=$body_bytes_sent';
       access_log /dev/stdout cache;
+      access_log /logs/access.log cache;
       proxy_cache_path /cache keys_zone=blobs:20m max_size=12g inactive=14d use_temp_path=off;
       resolver 10.43.0.10 ipv6=off valid=60s;
+
+      # counters for Zabbix (written by the metrics container)
+      server {
+        listen 8080;
+        access_log off;
+        default_type application/json;
+        location = /metrics.json { alias /logs/metrics.json; }
+      }
 
       server {
         listen 5000;
@@ -90,6 +123,7 @@ spec:
           image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           ports:
             - {containerPort: 5000, name: registry}
+            - {containerPort: 8080, name: metrics}
           readinessProbe:
             httpGet: {path: /healthz, port: 5000}
             periodSeconds: 10
@@ -99,7 +133,21 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
             - {name: cache, mountPath: /cache}
+            - {name: logs, mountPath: /logs}
+        - name: metrics
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          command: ["/bin/sh", "/scripts/metrics.sh"]
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /scripts/metrics.sh, subPath: metrics.sh}
+            - {name: cache, mountPath: /cache, readOnly: true}
+            - {name: logs, mountPath: /logs}
       volumes:
+        - name: logs
+          emptyDir:
+            sizeLimit: 200Mi
         - name: config
           configMap:
             name: registry-cache-ghcr-kra
@@ -118,6 +166,7 @@ spec:
     app: registry-cache-ghcr-kra
   ports:
     - {name: registry, port: 5000, targetPort: 5000}
+    - {name: metrics, port: 8080, targetPort: 8080}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -136,3 +185,12 @@ spec:
               app.kubernetes.io/part-of: gha-runner-scale-set
       ports:
         - {port: 5000}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: zproxy-k3s
+      ports:
+        - {port: 8080}
