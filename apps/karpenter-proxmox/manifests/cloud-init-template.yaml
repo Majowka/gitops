@@ -29,6 +29,15 @@ stringData:
       - qemu-guest-agent
       - curl
     write_files:
+      # ghcr.io pulls of this node go through the KRA cache (apps/registry-cache, zone-kra-ghcr.yaml); containerd falls
+      # back to ghcr.io when the cache does not answer. Read by the k3s agent at its start.
+      - path: /etc/rancher/k3s/registries.yaml
+        permissions: '0644'
+        content: |
+          mirrors:
+            ghcr.io:
+              endpoint:
+                - "http://10.43.92.98:5000"
       - path: /root/.tskey
         permissions: '0600'
         content: {{ get .Values "TsAuthKey" | quote }}
