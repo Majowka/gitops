@@ -105,6 +105,18 @@ template:
               *) ZONE="sysclay" ;;
             esac
             echo "$ZONE" > /zone-info/zone
+            # PoC: ghcr.io pull-through cache on the KRA Karpenter pool only. Pull and
+            # resolve go through the cache (a 404 or a dead cache falls back to
+            # ghcr.io), push stays direct. Needs the containerd image store (Docker 29).
+            POOL=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels.karpenter\.sh/nodepool}')
+            if [ "$POOL" = "kamil-poc" ]; then
+              mkdir -p /docker-config/certs.d/ghcr.io
+              cat > /docker-config/certs.d/ghcr.io/hosts.toml <<EOF
+            server = "https://ghcr.io"
+            [host."http://registry-cache-ghcr-kra.arc-runners.svc.cluster.local:5000"]
+              capabilities = ["pull", "resolve"]
+            EOF
+            fi
             cat > /docker-config/daemon.json <<EOF
             {
               "registry-mirrors": [
