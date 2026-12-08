@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=f05a232cad53837e3c7f254ee0a64bb2a5d1fcb4
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=f05a232cad53837e3c7f254ee0a64bb2a5d1fcb4
+  - https://github.com/Majowka/ai-software-factory//agents?ref=05a7e3db6e8c1f85239bb20d0f66fad51fd195d9
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=05a7e3db6e8c1f85239bb20d0f66fad51fd195d9
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=f05a232cad53837e3c7f254ee0a64bb2a5d1fcb4
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=05a7e3db6e8c1f85239bb20d0f66fad51fd195d9
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=f05a232cad53837e3c7f254ee0a64bb2a5d1fcb4
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=05a7e3db6e8c1f85239bb20d0f66fad51fd195d9
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
