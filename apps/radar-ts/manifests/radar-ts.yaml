@@ -1,0 +1,114 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: radar-ts
+  namespace: radar
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: radar-ts
+  namespace: radar
+rules:
+  # Tylko własny sekret stanu (nie authkey). Bez `create`: sekret zakłada Ansible.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["radar-ts-state"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: radar-ts
+  namespace: radar
+subjects:
+  - kind: ServiceAccount
+    name: radar-ts
+    namespace: radar
+roleRef:
+  kind: Role
+  name: radar-ts
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: radar-ts-serve
+  namespace: radar
+data:
+  serve.json: |
+    {
+      "TCP": {
+        "443": {"HTTPS": true}
+      },
+      "Web": {
+        "radar.tail07246.ts.net:443": {
+          "Handlers": {
+            "/": {"Proxy": "http://radar.radar.svc.cluster.local:9280"}
+          }
+        }
+      },
+      "AllowFunnel": {
+        "radar.tail07246.ts.net:443": false
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radar-ts
+  namespace: radar
+  labels:
+    app: radar-ts
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate    # jedno urządzenie na hostname w tailnecie
+  selector:
+    matchLabels:
+      app: radar-ts
+  template:
+    metadata:
+      labels:
+        app: radar-ts
+    spec:
+      serviceAccountName: radar-ts
+      containers:
+        - name: tailscale
+          image: tailscale/tailscale:v1.106.4
+          env:
+            - name: TS_HOSTNAME
+              value: "radar"
+            - name: TS_KUBE_SECRET
+              value: "radar-ts-state"
+            - name: TS_USERSPACE
+              value: "true"
+            - name: TS_AUTHKEY
+              valueFrom:
+                secretKeyRef:
+                  name: radar-ts-authkey
+                  key: authkey
+            - name: TS_SERVE_CONFIG
+              value: "/etc/tailscale/serve.json"
+            - name: TS_EXTRA_ARGS
+              value: "--reset"
+          volumeMounts:
+            - name: serve-config
+              mountPath: /etc/tailscale
+              readOnly: true
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          securityContext:
+            runAsUser: 0
+            capabilities:
+              add: ["NET_ADMIN"]
+      volumes:
+        - name: serve-config
+          configMap:
+            name: radar-ts-serve

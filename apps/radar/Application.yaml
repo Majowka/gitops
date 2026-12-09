@@ -1,8 +1,7 @@
 ---
 # Radar (skyhook-io/radar, Apache-2.0) — read-only UI do klastra: Issues, topologia,
 # timeline zmian, Helm/ArgoCD, logi. Chart OCI (podpisany cosign od 1.20.3).
-# Dostęp: na razie TYLKO ClusterIP (port-forward / z klastra). Wystawienie w tailnecie
-# to osobny krok (wymaga authkey) — patrz opis PR. Nie wystawiać publicznie: auth.mode=none
+# Dostęp: Service ClusterIP; w tailnecie przez apps/radar-ts (radar.tail07246.ts.net). Nie wystawiać publicznie: auth.mode=none
 # daje każdemu, kto dotrze do UI, odczyt całego klastra (poza Secretami).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -27,6 +26,11 @@ spec:
           # sha256:2d32004cdf0674ba9dd0590ff904eb6e4ccc9a725f4fb605ef208de2bd428bd9
           tag: "1.23.1"
         replicaCount: 1
+        # bez auth Radar odrzuca obce hosty; dopuszczamy tylko adres z mostka Tailscale (apps/radar-ts)
+        allowedHosts:
+          - radar.tail07246.ts.net
+        trustedOrigins:
+          - https://radar.tail07246.ts.net
         rbac:
           # Odczyt klastra bez Secretów: żadnego get/list na Secrets (ani nazwanych
           # sekretów Hubble/Whisker), bez Helm-write, exec, port-forward, self-upgrade.

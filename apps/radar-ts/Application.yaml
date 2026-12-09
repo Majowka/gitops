@@ -1,0 +1,25 @@
+---
+# Most Tailscale dla Radara: https://radar.tail07246.ts.net -> svc/radar:9280 (ns radar).
+# Bez finalizera (jak ts-bridge). Secrety radar-ts-authkey i radar-ts-state zakłada Ansible
+# (Majowka/ans_playbooks playbooks/radar_ts_secret.yml), bo repo jest publiczne.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: radar-ts
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Majowka/gitops.git
+    targetRevision: main
+    path: apps/radar-ts/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: radar
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
