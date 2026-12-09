@@ -275,7 +275,7 @@ template:
                 while true; do
                   if wget -q -T 2 -O /dev/null "$STORE/healthz" 2>/dev/null; then
                     mkdir -p "$HOSTS"
-                    printf 'server = "https://ghcr.io"\n[host."%s"]\n  capabilities = ["pull"]\n' "$STORE" > "$HOSTS/hosts.toml"
+                    printf 'server = "https://ghcr.io"\n[host."%s"]\n  capabilities = ["pull"]\n' "$STORE" > "$HOSTS/hosts.toml.tmp" && mv "$HOSTS/hosts.toml.tmp" "$HOSTS/hosts.toml"
                   else
                     rm -f "$HOSTS/hosts.toml"
                   fi
@@ -295,9 +295,12 @@ template:
                     f="$BLOBS/${d#sha256:}"
                     [ -f "$f" ] || continue
                     curl -sf -m 5 -I -o /dev/null "$STORE/v2/shelf/blobs/$d" && continue
+                    # at most one upload per blob in 10 min: a full store must not be refilled in a loop
+                    m="/tmp/blob-up/${d#sha256:}"
+                    [ -n "$(find "$m" -mmin -10 2>/dev/null)" ] && continue
                     loc=$(curl -sf -m 5 -X POST -D - -o /dev/null "$STORE/v2/shelf/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
                     [ -n "$loc" ] || break
-                    curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && echo "ghcr-blobs: wyslany $d"
+                    curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && { mkdir -p /tmp/blob-up; touch "$m"; echo "ghcr-blobs: wyslany $d"; }
                   done
                 done
               ) &
