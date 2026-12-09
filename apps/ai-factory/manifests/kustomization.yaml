@@ -203,7 +203,7 @@ patches:
                       - name: DRY_RUN
                         value: "false"
   # Daily run learner (MODE=daily, 05:07 UTC): last 24 h against the 24 h before, regression flag. Same read-only key as the weekly job.
-  # Starts in DRY_RUN (prints the report only); switch DRY_RUN to "false" after one dry-run output has been checked.
+  # DRY_RUN off 2026-12-09 (was only printed, never posted). The job closes the older daily issue, so one stays open.
   - target:
       kind: CronJob
       name: run-learner-daily
@@ -223,7 +223,7 @@ patches:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
-                        value: "true"
+                        value: "false"
   # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
   # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
   - target:
