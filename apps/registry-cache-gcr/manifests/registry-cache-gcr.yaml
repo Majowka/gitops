@@ -32,7 +32,7 @@ spec:
               - matchExpressions:
                   - key: topology.kubernetes.io/zone
                     operator: In
-                    values: ["sysclay", "vrtx"]  # vrtx: tylko przejściowo, do wdrożenia poprawionego zone-labelera
+                    values: ["sysclay"]  # bez "vrtx": węzły Karpentera w KRA mają czasem zone=vrtx i cache Sysclay lądował w KRA, ciągnąc ruch przez WAN
       containers:
         - name: registry
           image: registry:3
