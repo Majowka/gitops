@@ -104,13 +104,17 @@ template:
               ldc|sysclay|vrtx) ;;
               *) ZONE="sysclay" ;;
             esac
+            # The apt cache has no KRA replica yet: keep the zone it resolved to.
+            echo "$ZONE" > /zone-info/apt-zone
+            # KRA Karpenter pool: its own Docker Hub, gcr and MCR caches (apps/registry-cache*, zone-kra.yaml).
+            POOL=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels.karpenter\.sh/nodepool}')
+            [ "$POOL" = "kamil-poc" ] && ZONE="kra"
             echo "$ZONE" > /zone-info/zone
             # PoC, KRA Karpenter pool only: ghcr.io layers from the in-cluster store
             # (apps/registry-cache, zone-kra-ghcr-blobs.yaml). Only "pull": tags are
             # resolved at ghcr.io with the job's token, a missing blob (404) comes from
             # ghcr.io too, push stays direct. The dind container fills the store and
             # removes hosts.toml while the store does not answer.
-            POOL=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels.karpenter\.sh/nodepool}')
             if [ "$POOL" = "kamil-poc" ]; then
               echo "http://registry-cache-ghcr-kra-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
             fi
@@ -243,7 +247,8 @@ template:
             # registry-1.docker.io w /etc/hosts: cache nie słucha na 443, więc
             # fallback dockerd (np. referrers) wisi 60 s na każdym pullu i pull
             # kończy się "short read ... got 0" (mesh-manager#7131).
-            APT_HOST="apt-cache-${ZONE}.arc-runners.svc.cluster.local"
+            APT_ZONE=$(cat /zone-info/apt-zone 2>/dev/null || echo "$ZONE")
+            APT_HOST="apt-cache-${APT_ZONE}.arc-runners.svc.cluster.local"
             APT_IP=$(getent hosts "$APT_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
             if [ -n "$APT_IP" ] && wget -q --spider --timeout=2 "http://${APT_HOST}:8080/healthz" 2>/dev/null; then
               for h in archive.ubuntu.com security.ubuntu.com ports.ubuntu.com \
@@ -251,9 +256,9 @@ template:
                         ftp.icm.edu.pl deb.debian.org security.debian.org; do
                 echo "${APT_IP} ${h}" >> "$EXTRA_HOSTS"
               done
-              echo "apt-cache: zone=${ZONE} svcIP=${APT_IP} — hosts configured"
+              echo "apt-cache: zone=${APT_ZONE} svcIP=${APT_IP} — hosts configured"
             else
-              echo "apt-cache: zone=${ZONE} no healthy endpoint — direct internet"
+              echo "apt-cache: zone=${APT_ZONE} no healthy endpoint — direct internet"
             fi
             # kubelet regenerates /etc/hosts whenever it creates another
             # container in the pod, so entries added once are lost if the

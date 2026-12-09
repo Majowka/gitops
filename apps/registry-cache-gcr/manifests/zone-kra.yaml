@@ -1,0 +1,131 @@
+---
+# KRA-local replica (Karpenter nodes, Proxmox KRA) of registry-cache-gcr. Pulled by ARC runners scheduled
+# on LDC nodes — without this they'd traverse Tailscale across DCs to hit
+# the VRTX pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-cache-gcr-kra
+  namespace: arc-runners
+  labels:
+    app: registry-cache-gcr-kra
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: registry-cache-gcr-kra
+  template:
+    metadata:
+      labels:
+        app: registry-cache-gcr-kra
+    spec:
+      # KRA Karpenter pool only. Caches of one kind never share a node with their siblings when avoidable:
+      # a node has ~30 GB of ephemeral storage that the runners' own Docker data also uses.
+      nodeSelector:
+        karpenter.sh/nodepool: kamil-poc
+      automountServiceAccountToken: false
+      containers:
+        - name: registry
+          image: registry:3
+          env:
+            # Spany OTel na stdout rotowaly log w mniej niz godzine i nie dalo sie
+            # sprawdzic bledow pulla "content descriptor not found".
+            - name: OTEL_TRACES_EXPORTER
+              value: none
+            - name: REGISTRY_PROXY_REMOTEURL
+              value: https://mirror.gcr.io
+            - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
+              value: /var/lib/registry
+            - name: REGISTRY_HTTP_ADDR
+              value: :5000
+            - name: REGISTRY_HTTP_DEBUG_ADDR
+              value: :5001
+            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED
+              value: "true"
+            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_PATH
+              value: /metrics
+          ports:
+            - containerPort: 5000
+              name: registry
+            - containerPort: 5001
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /v2/
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 2Gi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - name: registry-data
+              mountPath: /var/lib/registry
+        - name: orphan-cleaner
+          image: busybox
+          command:
+            - sh
+            - -c
+            - |
+              clean() {
+                find /var/lib/registry/docker/registry/v2/repositories/ \
+                  -path '*/_layers/sha256/*/link' 2>/dev/null | \
+                while read link; do
+                  digest=$(basename $(dirname "$link"))
+                  prefix=${digest:0:2}
+                  data="/var/lib/registry/docker/registry/v2/blobs/sha256/${prefix}/${digest}/data"
+                  if [ ! -f "$data" ]; then
+                    repo=$(echo "$link" | sed 's|.*/repositories/||;s|/_layers.*||')
+                    echo "$(date -u +%FT%TZ) orphan-cleaner: removed ${repo}@${digest}"
+                    rm -f "$link"
+                  fi
+                done
+              }
+              clean
+              while true; do
+                sleep 300
+                clean
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: registry-data
+              mountPath: /var/lib/registry
+      volumes:
+        - name: registry-data
+          emptyDir:
+            sizeLimit: 8Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-cache-gcr-kra
+  namespace: arc-runners
+spec:
+  type: ClusterIP
+  selector:
+    app: registry-cache-gcr-kra
+  ports:
+    - name: https
+      port: 443
+      targetPort: 5000
+    - name: http
+      port: 80
+      targetPort: 5000
+    - name: registry
+      port: 5000
+      targetPort: 5000
+    - name: metrics
+      port: 5001
+      targetPort: 5001
