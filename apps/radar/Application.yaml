@@ -1,0 +1,73 @@
+---
+# Radar (skyhook-io/radar, Apache-2.0) — read-only UI do klastra: Issues, topologia,
+# timeline zmian, Helm/ArgoCD, logi. Chart OCI (podpisany cosign od 1.20.3).
+# Dostęp: Service ClusterIP; w tailnecie przez apps/radar-ts (radar.tail07246.ts.net). Nie wystawiać publicznie: auth.mode=none
+# daje każdemu, kto dotrze do UI, odczyt całego klastra (poza Secretami).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: radar
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: ghcr.io/skyhook-io/charts
+    chart: radar
+    targetRevision: "1.23.1"
+    helm:
+      values: |
+        image:
+          repository: ghcr.io/skyhook-io/radar
+          # Przypięte do wersji. Digest nie wejdzie: chart składa image jako repo:tag i
+          # robi semverCompare na tagu, więc "1.23.1@sha256:..." wywala render.
+          # Digest 1.23.1 (index) do weryfikacji:
+          # sha256:2d32004cdf0674ba9dd0590ff904eb6e4ccc9a725f4fb605ef208de2bd428bd9
+          tag: "1.23.1"
+        replicaCount: 1
+        # bez auth Radar odrzuca obce hosty; dopuszczamy tylko adres z mostka Tailscale (apps/radar-ts)
+        allowedHosts:
+          - radar.tail07246.ts.net
+        trustedOrigins:
+          - https://radar.tail07246.ts.net
+        rbac:
+          # Odczyt klastra bez Secretów: żadnego get/list na Secrets (ani nazwanych
+          # sekretów Hubble/Whisker), bez Helm-write, exec, port-forward, self-upgrade.
+          secretAccess: none
+          traffic: false
+          helm: false
+          podExec: false
+          portForward: false
+          selfUpgrade: false
+          # logi podów zostają (przydatne, ale mogą zawierać dane wrażliwe)
+          podLogs: true
+        # MCP wyłączone: bez auth endpoint /mcp ma narzędzia zapisu (restart/scale/apply).
+        mcp:
+          enabled: false
+        # brak telemetrii
+        usageReporting:
+          enabled: false
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: radar
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
