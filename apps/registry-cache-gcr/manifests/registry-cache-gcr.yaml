@@ -37,6 +37,10 @@ spec:
         - name: registry
           image: registry:3
           env:
+            # Spany OTel na stdout rotowaly log w mniej niz godzine i nie dalo sie
+            # sprawdzic bledow pulla "content descriptor not found".
+            - name: OTEL_TRACES_EXPORTER
+              value: none
             - name: REGISTRY_PROXY_REMOTEURL
               value: https://mirror.gcr.io
             - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
@@ -107,7 +111,7 @@ spec:
       volumes:
         - name: registry-data
           emptyDir:
-            sizeLimit: 6Gi   # Sysclay: dyski 80 GB od 2026-12-03, realny working set ~2.2 GB (2Gi powodowalo eviction co 1-3 dni); po przekroczeniu pod startuje z pustym cache
+            sizeLimit: 10Gi  # 2026-12-08: 5,7 GiB zajete po przekierowaniu runnerow KRA; po przekroczeniu pod startuje z pustym cache
 ---
 apiVersion: v1
 kind: Service
