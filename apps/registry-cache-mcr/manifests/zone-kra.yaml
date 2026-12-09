@@ -1,7 +1,6 @@
 ---
-# KRA-local replica (Karpenter nodes, Proxmox KRA) of registry-cache-mcr. Pulled by ARC runners scheduled
-# on LDC nodes — without this they'd traverse Tailscale across DCs to hit
-# the VRTX pod.
+# KRA-local replica of registry-cache-mcr, on the Karpenter nodes (Proxmox KRA). Pulled by ARC runners
+# scheduled there; without it they would cross the WAN to the pod in another DC.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
