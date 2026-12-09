@@ -37,7 +37,7 @@ data:
       scgi_temp_path /tmp/scgi;
       server {
         listen 5000;
-        client_max_body_size 5g;
+        client_max_body_size 3g;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_http_version 1.1;
@@ -62,7 +62,8 @@ data:
     # Oldest blobs out once the store passes MAX_KB.
     B=/var/lib/registry/docker/registry/v2/blobs/sha256
     while true; do
-      while [ -d "$B" ] && [ "$(du -sk "$B" | cut -f1)" -gt "$MAX_KB" ]; do
+      # the whole volume counts (uploads in flight too), only finished blobs can be removed
+      while [ -d "$B" ] && [ "$(du -sk /var/lib/registry | cut -f1)" -gt "$MAX_KB" ]; do
         f=$(find "$B" -type f -name data -exec stat -c '%Y %n' {} + | sort -n | head -1 | cut -d' ' -f2-)
         [ -n "$f" ] || break
         rm -rf "$(dirname "$f")"
