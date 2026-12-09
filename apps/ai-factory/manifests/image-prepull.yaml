@@ -30,7 +30,7 @@ spec:
       initContainers:
         # Distroless image without sleep: run the copy that Tekton's own `prepare` init container runs, then exit.
         - name: prepull-tekton-entrypoint
-          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.6.0@sha256:255ea8fadab1481fbd1e562d9ac7d4008cd9515de5f952647c8959028c8990a0
+          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.19.0@sha256:cd4b414746e5d80d076af092fae23ce2e98d2c21f3b57c80572c7f0494c53c50
           imagePullPolicy: IfNotPresent
           command: ["/ko-app/entrypoint", "init", "/ko-app/entrypoint", "/tekton/entrypoint"]
           volumeMounts:
