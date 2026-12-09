@@ -1,0 +1,185 @@
+---
+# PoC: store of ghcr.io image layers for runner dockerd on the KRA Karpenter pool, filled by the runners themselves.
+# No credentials anywhere: dockerd resolves tags at ghcr.io with the job's token and only asks here for blobs
+# (hosts.toml capabilities = ["pull"], apps/arc-runner-set-org). A missing blob is a 404 and dockerd takes it from
+# ghcr.io. After a pull the runner uploads the blobs it got from ghcr.io; registry:3 verifies each digest.
+# Anyone who can reach port 5000 and knows a digest can read that blob, private ones included.
+# registry:3 keeps blobs per repository, so everything lives in one repository "shelf" and nginx rewrites the path.
+# emptyDir: the store is lost with the pod. The proxy in zone-kra-ghcr.yaml stays for node (containerd) pulls.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-cache-ghcr-kra-blobs
+  namespace: arc-runners
+data:
+  config.yml: |
+    version: 0.1
+    log: {level: warn, accesslog: {disabled: true}}
+    storage:
+      filesystem: {rootdirectory: /var/lib/registry}
+      maintenance:
+        uploadpurging: {enabled: true, age: 1h, interval: 1h, dryrun: false}
+    http:
+      addr: 127.0.0.1:5001
+      relativeurls: true
+  nginx.conf: |
+    worker_processes 2;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr crit;
+    events {}
+    http {
+      log_format cache '$time_iso8601 $request_method $uri status=$status bytes=$body_bytes_sent';
+      access_log /dev/stdout cache;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 5000;
+        client_max_body_size 5g;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+
+        location = /healthz { access_log off; proxy_pass http://127.0.0.1:5001/v2/; }
+        # read: any repository name, by digest only
+        location ~ "^/v2/.+/blobs/(?<digest>sha256:[a-f0-9]{64})$" {
+          limit_except GET { deny all; }
+          proxy_pass http://127.0.0.1:5001/v2/shelf/blobs/$digest;
+        }
+        # write: upload session of the one repository
+        location ~ ^/v2/shelf/blobs/uploads/ {
+          limit_except POST PUT { deny all; }
+          proxy_pass http://127.0.0.1:5001;
+        }
+        # manifests and the rest are not served: dockerd goes to ghcr.io
+        location / { return 404; }
+      }
+    }
+  prune.sh: |
+    # Oldest blobs out once the store passes MAX_KB.
+    B=/var/lib/registry/docker/registry/v2/blobs/sha256
+    while true; do
+      while [ -d "$B" ] && [ "$(du -sk "$B" | cut -f1)" -gt "$MAX_KB" ]; do
+        f=$(find "$B" -type f -name data -exec stat -c '%Y %n' {} + | sort -n | head -1 | cut -d' ' -f2-)
+        [ -n "$f" ] || break
+        rm -rf "$(dirname "$f")"
+      done
+      sleep 30
+    done
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-cache-ghcr-kra-blobs
+  namespace: arc-runners
+  labels:
+    app: registry-cache-ghcr-kra-blobs
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: registry-cache-ghcr-kra-blobs
+  template:
+    metadata:
+      labels:
+        app: registry-cache-ghcr-kra-blobs
+    spec:
+      nodeSelector:
+        karpenter.sh/nodepool: kamil-poc
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: nginx
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          command: ["nginx", "-g", "daemon off;"]
+          ports:
+            - {containerPort: 5000, name: registry}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 5000}
+            periodSeconds: 5
+            failureThreshold: 2
+          securityContext: &hardened
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: tmp, mountPath: /tmp}
+        - name: registry
+          image: registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
+          env:
+            - {name: OTEL_TRACES_EXPORTER, value: none}
+          securityContext: *hardened
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 5Gi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/distribution/config.yml, subPath: config.yml}
+            - {name: data, mountPath: /var/lib/registry}
+        - name: prune
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          command: ["/bin/sh", "/scripts/prune.sh"]
+          env:
+            - {name: MAX_KB, value: "8388608"}
+          securityContext: *hardened
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /scripts/prune.sh, subPath: prune.sh}
+            - {name: data, mountPath: /var/lib/registry}
+      volumes:
+        - name: config
+          configMap:
+            name: registry-cache-ghcr-kra-blobs
+        - name: data
+          emptyDir:
+            sizeLimit: 12Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 100Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-cache-ghcr-kra-blobs
+  namespace: arc-runners
+spec:
+  type: ClusterIP
+  selector:
+    app: registry-cache-ghcr-kra-blobs
+  ports:
+    - {name: registry, port: 5000, targetPort: 5000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: registry-cache-ghcr-kra-blobs
+  namespace: arc-runners
+spec:
+  podSelector:
+    matchLabels:
+      app: registry-cache-ghcr-kra-blobs
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: gha-runner-scale-set
+      ports:
+        - {port: 5000}

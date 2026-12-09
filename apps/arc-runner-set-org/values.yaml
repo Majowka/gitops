@@ -105,17 +105,14 @@ template:
               *) ZONE="sysclay" ;;
             esac
             echo "$ZONE" > /zone-info/zone
-            # PoC: ghcr.io pull-through cache on the KRA Karpenter pool only. Pull and
-            # resolve go through the cache (a 404 or a dead cache falls back to
-            # ghcr.io), push stays direct. Needs the containerd image store (Docker 29).
+            # PoC, KRA Karpenter pool only: ghcr.io layers from the in-cluster store
+            # (apps/registry-cache, zone-kra-ghcr-blobs.yaml). Only "pull": tags are
+            # resolved at ghcr.io with the job's token, a missing blob (404) comes from
+            # ghcr.io too, push stays direct. The dind container fills the store and
+            # removes hosts.toml while the store does not answer.
             POOL=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels.karpenter\.sh/nodepool}')
             if [ "$POOL" = "kamil-poc" ]; then
-              mkdir -p /docker-config/certs.d/ghcr.io
-              cat > /docker-config/certs.d/ghcr.io/hosts.toml <<EOF
-            server = "https://ghcr.io"
-            [host."http://registry-cache-ghcr-kra.arc-runners.svc.cluster.local:5000"]
-              capabilities = ["pull", "resolve"]
-            EOF
+              echo "http://registry-cache-ghcr-kra-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
             fi
             cat > /docker-config/daemon.json <<EOF
             {
@@ -267,6 +264,41 @@ template:
                 sleep 1
               done
             ) &
+            # ghcr.io blob store (KRA only, see configure-registry-mirrors). Every 5 s:
+            # keep hosts.toml only while the store answers; upload blobs that came
+            # from ghcr.io (containerd label), never layers of local builds.
+            # Failures here only mean "no cache".
+            if [ -s /zone-info/ghcr-blobs ]; then
+              (
+                STORE=$(cat /zone-info/ghcr-blobs)
+                HOSTS=/etc/docker/certs.d/ghcr.io
+                SOCK=/var/run/docker/containerd/containerd.sock
+                BLOBS=/var/lib/docker/containerd/daemon/io.containerd.content.v1.content/blobs/sha256
+                # busybox wget cannot upload binary files
+                command -v curl >/dev/null || apk add -q --no-cache curl
+                while true; do
+                  if wget -q -T 2 -O /dev/null "$STORE/healthz" 2>/dev/null; then
+                    mkdir -p "$HOSTS"
+                    printf 'server = "https://ghcr.io"\n[host."%s"]\n  capabilities = ["pull"]\n' "$STORE" > "$HOSTS/hosts.toml"
+                    for d in $(ctr -a "$SOCK" -n moby content ls -q 'labels."containerd.io/distribution.source.ghcr.io"' 2>/dev/null); do
+                      h=${d#sha256:}
+                      grep -qx "$h" /tmp/blobs-sent 2>/dev/null && continue
+                      [ -f "$BLOBS/$h" ] || continue
+                      if ! curl -sf -m 5 -I -o /dev/null "$STORE/v2/shelf/blobs/$d"; then
+                        loc=$(curl -sf -m 5 -X POST -D - -o /dev/null "$STORE/v2/shelf/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+                        [ -n "$loc" ] || break
+                        curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$BLOBS/$h" "$STORE$loc&digest=$d" || continue
+                        echo "ghcr-blobs: wyslany $d"
+                      fi
+                      echo "$h" >> /tmp/blobs-sent
+                    done
+                  else
+                    rm -f "$HOSTS/hosts.toml"
+                  fi
+                  sleep 5
+                done
+              ) &
+            fi
             exec dockerd --host=unix:///var/run/docker.sock --group=$DOCKER_GROUP_GID
         volumeMounts:
           - name: dind-sock
