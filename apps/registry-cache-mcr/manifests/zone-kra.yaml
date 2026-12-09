@@ -1,0 +1,85 @@
+---
+# KRA-local replica of registry-cache-mcr, on the Karpenter nodes (Proxmox KRA). Pulled by ARC runners
+# scheduled there; without it they would cross the WAN to the pod in another DC.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-cache-mcr-kra
+  namespace: arc-runners
+  labels:
+    app: registry-cache-mcr-kra
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: registry-cache-mcr-kra
+  template:
+    metadata:
+      labels:
+        app: registry-cache-mcr-kra
+    spec:
+      # KRA Karpenter pool only. Caches of one kind never share a node with their siblings when avoidable:
+      # a node has ~30 GB of ephemeral storage that the runners' own Docker data also uses.
+      nodeSelector:
+        karpenter.sh/nodepool: kamil-poc
+      automountServiceAccountToken: false
+      containers:
+        - name: registry
+          image: registry:3
+          env:
+            - name: REGISTRY_PROXY_REMOTEURL
+              value: https://mcr.microsoft.com
+            - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY
+              value: /var/lib/registry
+            - name: REGISTRY_HTTP_ADDR
+              value: :5000
+            - name: REGISTRY_HTTP_DEBUG_ADDR
+              value: :5001
+            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_ENABLED
+              value: "true"
+            - name: REGISTRY_HTTP_DEBUG_PROMETHEUS_PATH
+              value: /metrics
+          ports:
+            - containerPort: 5000
+              name: registry
+            - containerPort: 5001
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /v2/
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 64Mi, ephemeral-storage: 2Gi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - name: registry-data
+              mountPath: /var/lib/registry
+      volumes:
+        - name: registry-data
+          emptyDir:
+            sizeLimit: 4Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-cache-mcr-kra
+  namespace: arc-runners
+spec:
+  type: ClusterIP
+  selector:
+    app: registry-cache-mcr-kra
+  ports:
+    - name: https
+      port: 443
+      targetPort: 5000
+    - name: http
+      port: 80
+      targetPort: 5000
+    - name: registry
+      port: 5000
+      targetPort: 5000
+    - name: metrics
+      port: 5001
+      targetPort: 5001
