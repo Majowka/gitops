@@ -28,10 +28,7 @@ spec:
               value: karpenter
               effect: NoSchedule
           logVerbosityLevel: info
-          settings:
-            featureGates:
-              # provider ma RepairPolicies: Ready False/Unknown >15 min => ReplaceNode (martwy wezel po reboocie kured)
-              nodeRepair: true
+          # NodeRepair=true wylozyl kontroler (panic przy starcie, patrz PR): nie wlaczac bez poprawki providera
           resources:
             requests:
               cpu: 100m
