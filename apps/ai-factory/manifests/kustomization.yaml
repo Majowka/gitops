@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=e82b661f60cd30dc9d8373805b843ef0b7f3e345
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=e82b661f60cd30dc9d8373805b843ef0b7f3e345
+  - https://github.com/Majowka/ai-software-factory//agents?ref=36f99777ad0836e906ceb7e4b5cf04b0deed8f27
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=36f99777ad0836e906ceb7e4b5cf04b0deed8f27
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=e82b661f60cd30dc9d8373805b843ef0b7f3e345
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=36f99777ad0836e906ceb7e4b5cf04b0deed8f27
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=e82b661f60cd30dc9d8373805b843ef0b7f3e345
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=36f99777ad0836e906ceb7e4b5cf04b0deed8f27
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -140,6 +140,24 @@ patches:
                       # Secret factory-run-log (created by hand, Infisical infra-platform/prod /platform/cloudflare R2_FACTORY_RUN_LOG_*)
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
+  # Failed-run status comments link the pod logs of the run in Grafana Explore (Loki), which outlive the pods (asf#522);
+  # without this variable they carry only the `tkn` hint, valid for about an hour
+  - target:
+      kind: Deployment
+      name: run-status
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: run-status
+      spec:
+        template:
+          spec:
+            containers:
+              - name: status
+                env:
+                  - name: FACTORY_LOGS_URL
+                    value: https://majowka.grafana.net
   # Webhook replay (lost deliveries of the factory route): observation ended on 2026-11-30 (2 clean ticks, watch read in full),
   # replays are on. MAX_PAGES is not overridden: the list is read by time (asf#450), the default 100 is only a safety limit.
   - target:
