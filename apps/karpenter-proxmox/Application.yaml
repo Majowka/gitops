@@ -28,6 +28,10 @@ spec:
               value: karpenter
               effect: NoSchedule
           logVerbosityLevel: info
+          settings:
+            featureGates:
+              # provider ma RepairPolicies: Ready False/Unknown >15 min => ReplaceNode (martwy wezel po reboocie kured)
+              nodeRepair: true
           resources:
             requests:
               cpu: 100m
