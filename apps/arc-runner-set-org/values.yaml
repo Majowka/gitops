@@ -300,7 +300,9 @@ template:
                     [ -n "$(find "$m" -mmin -10 2>/dev/null)" ] && continue
                     loc=$(curl -sf -m 5 -X POST -D - -o /dev/null "$STORE/v2/shelf/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
                     [ -n "$loc" ] || break
-                    curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && { mkdir -p /tmp/blob-up; touch "$m"; echo "ghcr-blobs: wyslany $d"; }
+                    # cooldown starts at the attempt, so failed PUTs (413, timeout) also wait 10 min
+                    mkdir -p /tmp/blob-up; touch "$m"
+                    curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && echo "ghcr-blobs: wyslany $d"
                   done
                 done
               ) &
