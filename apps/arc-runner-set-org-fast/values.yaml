@@ -118,6 +118,10 @@ template:
               export D SRV
               timeout 300 flock "$D/.seed.lock" sh -c '
                 while read -r t v s; do
+                  # names come from the server: only plain tool/version names, never a path
+                  case "$t" in Python|node|go) ;; *) echo "toolcache: pomijam narzedzie $t"; continue ;; esac
+                  case "$v" in [0-9]*) ;; *) echo "toolcache: pomijam wersje $v"; continue ;; esac
+                  case "$v" in *[!0-9A-Za-z.+-]*|*..*) echo "toolcache: pomijam wersje $v"; continue ;; esac
                   [ -f "$D/$t/$v/x64.complete" ] && continue
                   f="$D/.seed.tgz"
                   if curl -sf -m 280 -o "$f" "$SRV/$t/$v/x64.tar.gz" && [ "$(sha256sum < "$f" | cut -d" " -f1)" = "$s" ]; then
@@ -131,7 +135,7 @@ template:
                 done < /tmp/toolcache-index
               ' || echo "toolcache: pobieranie ze strefy przerwane (limit 5 min)"
             else
-              echo "toolcache: brak serwera strefy ${ZONE:-?}, tylko cache wezla"
+              echo "toolcache: brak serwera strefy ${ZONE:-(strefa wezla nieznana)}, tylko cache wezla"
             fi
             find "$D" \( ! -user 1001 -o ! -group 1001 \) -exec chown -h 1001:1001 {} +
             chown 1001:1001 "$D"
