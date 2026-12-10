@@ -79,9 +79,11 @@ spec:
             requests:
               cpu: 20m
               memory: 96Mi
+            # +128Mi on top of 384Mi for the Beyla OTLP pipeline and the arc-runners pod discovery (canary on
+            # k3s-worker5: ~60 MB anon for these components alone; the busiest pod today ~300Mi incl. page cache)
             limits:
               cpu: 500m
-              memory: 384Mi
+              memory: 512Mi
           configMap:
             content: |
               // Own node's kubelet (cAdvisor): container CPU/memory/network/OOM. Series are curated to
