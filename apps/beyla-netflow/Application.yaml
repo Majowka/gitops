@@ -1,0 +1,27 @@
+---
+# Trial: network flow metrics per pod (eBPF, Grafana Beyla) on one LDC runner node, to measure what runner
+# jobs fetch from the internet versus the local caches without router logs. Metrics stay on the node
+# (port 9400, scraped by hand); nothing is sent to Grafana Cloud.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: beyla-netflow
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Majowka/gitops.git
+    targetRevision: main
+    path: apps/beyla-netflow/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true

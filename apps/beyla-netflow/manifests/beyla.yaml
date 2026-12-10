@@ -1,0 +1,111 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: beyla-netflow
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: beyla-netflow
+rules:
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods", "services", "nodes"]
+    verbs: ["list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: beyla-netflow
+subjects:
+  - kind: ServiceAccount
+    name: beyla-netflow
+    namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: beyla-netflow
+---
+# Flows are captured on cni0, where pod traffic still carries pod IPs (before SNAT to the node address) and
+# ClusterIPs before DNAT. A flow is one direction (src -> dst), so bytes with an external src and a pod dst are
+# downloads. Address labels are kept for the trial; this is one node and a local scrape only.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: beyla-netflow
+  namespace: monitoring
+data:
+  beyla-config.yml: |
+    prometheus_export:
+      port: 9400
+      features:
+        - network
+    network:
+      enable: true
+      interfaces:
+        - cni0
+      cidrs:
+        - 10.42.0.0/16
+        - 10.43.0.0/16
+        - 100.64.0.0/10
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 10.0.0.0/8
+        - 0.0.0.0/0
+    attributes:
+      kubernetes:
+        enable: true
+      select:
+        beyla_network_flow_bytes:
+          include:
+            - k8s.src.namespace
+            - k8s.src.owner.name
+            - k8s.dst.namespace
+            - k8s.dst.owner.name
+            - src.address
+            - dst.address
+            - src.cidr
+            - dst.cidr
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: beyla-netflow
+  namespace: monitoring
+  labels:
+    app: beyla-netflow
+spec:
+  selector:
+    matchLabels:
+      app: beyla-netflow
+  template:
+    metadata:
+      labels:
+        app: beyla-netflow
+    spec:
+      serviceAccountName: beyla-netflow
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker5
+      containers:
+        - name: beyla
+          image: docker.io/grafana/beyla:3.46.0
+          env:
+            - {name: BEYLA_CONFIG_PATH, value: /config/beyla-config.yml}
+          securityContext:
+            privileged: true
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+      volumes:
+        - name: config
+          configMap:
+            name: beyla-netflow
