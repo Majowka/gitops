@@ -30,11 +30,12 @@ roleRef:
   kind: ClusterRole
   name: beyla-netflow
 ---
-# Flows are captured on cni0 and eth0. On cni0 pod traffic still carries pod IPs (before SNAT) and ClusterIPs
-# before DNAT; on eth0 everything the node receives from outside has dst = the node address (172.16.110.135),
+# Flows are captured on cni0 and the uplink (eth0 in LDC, ens3 in Sysclay). On cni0 pod traffic still carries pod IPs (before SNAT) and ClusterIPs
+# before DNAT; on the uplink everything the node receives from outside has dst = the node's own address,
 # pods after SNAT and the node itself (containerd pulls, kubelet, host apt, hostNetwork pods). The metric has no
-# interface label, so: eth0 total = flows with dst 172.16.110.135; pods = flows with a pod dst (10.42.11.0/24);
-# node's own traffic = the difference. tailscale0 (tunnels) is not captured. A flow is one direction
+# interface label, so: uplink total = flows with dst = node address; pods = flows with a dst in the node's pod CIDR;
+# node's own traffic = the difference. tailscale0 is not captured, but the encrypted Tailscale packets (UDP 41641) do cross the uplink and must
+# be left out when counting internet traffic. A flow is one direction
 # (src -> dst), so bytes with an external src are downloads. Address labels are kept for the trial; this is
 # one node and a local scrape only.
 apiVersion: v1
@@ -52,7 +53,8 @@ data:
       enable: true
       interfaces:
         - cni0
-        - eth0
+        - eth0   # LDC uplink
+        - ens3   # Sysclay uplink (OpenStack public_wa1)
       cidrs:
         - 10.42.0.0/16
         - 10.43.0.0/16
@@ -96,8 +98,16 @@ spec:
       hostNetwork: true
       hostPID: true
       dnsPolicy: ClusterFirstWithHostNet
-      nodeSelector:
-        kubernetes.io/hostname: k3s-worker5
+      # All k3s workers in LDC and Sysclay (runner nodes). Control plane and KRA (offline) are left out.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [k3s-worker4, k3s-worker5, k3s-worker6, k3s-worker7,
+                             sysclay-k3s-worker-1, sysclay-k3s-worker-2, sysclay-k3s-worker-3]
       containers:
         - name: beyla
           image: docker.io/grafana/beyla:3.46.0
