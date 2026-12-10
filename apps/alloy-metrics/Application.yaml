@@ -29,6 +29,9 @@ spec:
             - key: node-role.kubernetes.io/control-plane
               operator: Exists
               effect: NoSchedule
+        # Beyla pushes to the Service; Local keeps each node's flows on that node's Alloy (node/zone labels).
+        service:
+          internalTrafficPolicy: Local
         configReloader:
           resources:
             requests:
@@ -66,6 +69,12 @@ spec:
                 secretKeyRef:
                   name: grafana-cloud-alloy-metrics
                   key: ALLOY_METRICS_TOKEN
+          # OTLP from the node's Beyla (apps/beyla-netflow)
+          extraPorts:
+            - name: otlp-http
+              port: 4318
+              targetPort: 4318
+              protocol: TCP
           resources:
             requests:
               cpu: 20m
@@ -244,6 +253,138 @@ spec:
                 // labels that only add cardinality/noise (does not reduce the number of series)
                 rule {
                   regex  = "instance|pod_ip|host_ip|uid|created_by_name|created_by_kind|host_network|priority_class|__cache"
+                  action = "labeldrop"
+                }
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+              }
+
+              // Cache vs internet per DC (dashboard "cache-traffic", grafana/gen_cache_traffic.py in the infrastructure repo).
+              // (1) Network flows from this node's Beyla (apps/beyla-netflow), pushed over OTLP to the node-local Alloy (Service
+              // with internalTrafficPolicy Local). Beyla already aggregates by CIDR, no addresses. Only two kinds of series are
+              // sent: traffic from outside the DC (internet, other DCs' public addresses) to this node or its pods, and replies
+              // from a cache Service's ClusterIP to pods (bytes served by the cache, counted once on the client's node).
+              otelcol.receiver.otlp "beyla" {
+                http {
+                  endpoint = "0.0.0.0:4318"
+                }
+                output {
+                  metrics = [otelcol.exporter.prometheus.beyla.input]
+                }
+              }
+
+              otelcol.exporter.prometheus "beyla" {
+                include_target_info  = false
+                include_scope_labels = false
+                forward_to           = [prometheus.relabel.beyla.receiver]
+              }
+
+              prometheus.relabel "beyla" {
+                rule {
+                  source_labels = ["__name__"]
+                  regex         = "beyla_network_flow_bytes.*"
+                  action        = "keep"
+                }
+                rule {
+                  source_labels = ["src_cidr", "dst_cidr", "k8s_src_owner_name"]
+                  separator     = ";"
+                  regex         = "(?:0\\.0\\.0\\.0/0|185\\.242\\.32\\.0/22|87\\.205\\.14\\.224/32|20\\.52\\.52\\.88/32);(?:172\\.16\\.110\\.0/24|185\\.242\\.32\\.0/22|10\\.99\\.0\\.0/16|10\\.42\\.0\\.0/16);.*|10\\.43\\.0\\.0/16;10\\.42\\.0\\.0/16;(?:registry-cache.*|[a-z0-9]+-cache-[a-z0-9-]+)"
+                  action        = "keep"
+                }
+                rule {
+                  target_label = "node"
+                  replacement  = sys.env("NODE_NAME")
+                }
+                rule {
+                  source_labels = ["node"]
+                  regex         = "k3s-worker.*"
+                  target_label  = "zone"
+                  replacement   = "ldc"
+                }
+                rule {
+                  source_labels = ["node"]
+                  regex         = "sysclay-.*"
+                  target_label  = "zone"
+                  replacement   = "sysclay"
+                }
+                rule {
+                  source_labels = ["node"]
+                  regex         = "kamil-poc-.*"
+                  target_label  = "zone"
+                  replacement   = "kra"
+                }
+                rule {
+                  regex  = "job|instance|service_name|service_instance_id"
+                  action = "labeldrop"
+                }
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+              }
+
+              // (2) Pull-through registry caches (registry:3, :5001): bytes served to clients (pushed) and fetched upstream
+              // (pulled). Cluster-wide scrape, spread over the DaemonSet pods by clustering.
+              discovery.kubernetes "registry_cache" {
+                role = "pod"
+                namespaces {
+                  names = ["arc-runners"]
+                }
+              }
+
+              discovery.relabel "registry_cache" {
+                targets = discovery.kubernetes.registry_cache.targets
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app", "__meta_kubernetes_pod_container_port_number", "__meta_kubernetes_pod_phase"]
+                  separator     = ";"
+                  regex         = "(?:e2e-)?registry-cache.*;5001;Running"
+                  action        = "keep"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app"]
+                  target_label  = "app"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_node_name"]
+                  target_label  = "node"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_node_name"]
+                  regex         = "k3s-worker.*"
+                  target_label  = "zone"
+                  replacement   = "ldc"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_node_name"]
+                  regex         = "sysclay-.*"
+                  target_label  = "zone"
+                  replacement   = "sysclay"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_node_name"]
+                  regex         = "kamil-poc-.*"
+                  target_label  = "zone"
+                  replacement   = "kra"
+                }
+              }
+
+              prometheus.scrape "registry_cache" {
+                targets         = discovery.relabel.registry_cache.output
+                scrape_interval = "60s"
+                clustering {
+                  enabled = true
+                }
+                forward_to = [prometheus.relabel.registry_cache.receiver]
+              }
+
+              prometheus.relabel "registry_cache" {
+                rule {
+                  source_labels = ["__name__"]
+                  regex         = "registry_proxy_(?:pulled_bytes|pushed_bytes|hits|misses)_total"
+                  action        = "keep"
+                }
+                rule {
+                  regex  = "instance"
                   action = "labeldrop"
                 }
                 forward_to = [prometheus.remote_write.grafana_cloud.receiver]

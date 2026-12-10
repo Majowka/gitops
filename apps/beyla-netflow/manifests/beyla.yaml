@@ -30,15 +30,24 @@ roleRef:
   kind: ClusterRole
   name: beyla-netflow
 ---
-# Flows are captured on cni0 and the uplink (eth0 in LDC, ens3 in Sysclay). On cni0 pod traffic still carries pod IPs (before SNAT) and ClusterIPs
-# before DNAT; on the uplink everything the node receives from outside has dst = the node's own address,
-# pods after SNAT and the node itself (containerd pulls, kubelet, host apt, hostNetwork pods). The metric has no
-# interface label, so: uplink total = flows with dst = node address; pods = flows with a dst in the node's pod CIDR;
-# node's own traffic = the difference. tailscale0 is not captured, but the encrypted Tailscale packets (UDP 41641) do cross the uplink and must
-# be left out when counting internet traffic (peers: the other DCs' public addresses). A flow is one
-# direction (src -> dst), so bytes with an external src are downloads. Address labels are kept for the trial:
-# the metrics are scraped by hand per node and not sent anywhere. Every node gets the same interface list;
-# Beyla only attaches to the interfaces a node has (checked in the pod logs on one LDC and one Sysclay node).
+# Flows are captured on cni0 and the uplink (eth0 in LDC, ens3 in Sysclay, KRA: whatever its VMs have). On cni0 pod
+# traffic still carries pod IPs (before SNAT) and the reply from a Service carries its ClusterIP (un-DNAT happens on the
+# client's node), so bytes from a cache Service are counted once, on the client's node. On the uplink everything the
+# node receives from outside has dst = the node's own address (pods after SNAT and the node itself).
+# Metrics are pushed over OTLP to the node-local Alloy (alloy-metrics, Service with internalTrafficPolicy Local), which
+# keeps only the series the cache dashboard needs and sends them to Grafana Cloud. No port is opened on the node.
+# Addresses are never exported: flows are aggregated by CIDR. Beyla labels a flow with the narrowest matching entry,
+# so the list doubles as the category table used in Alloy and in the dashboard (grafana/gen_cache_traffic.py in the
+# infrastructure repo):
+#   0.0.0.0/0           internet
+#   185.242.32.0/22     Sysclay public network (the Sysclay nodes' own addresses, Tailscale between them)
+#   87.205.14.224/32    LDC public egress (Tailscale peers from LDC seen in other DCs)
+#   20.52.52.88/32      admin workstation (Tailscale)
+#   172.16.110.0/24     LDC k3s LAN (the LDC nodes' own addresses)
+#   10.99.0.0/16        KRA node LAN
+#   10.42.0.0/16 pods, 10.43.0.0/16 Services, 100.64.0.0/10 Tailscale, rest of RFC1918 = other private
+# A Tailscale peer whose public address is not listed (a DC added later, a DERP relay) falls into 0.0.0.0/0; it is
+# UDP, so the dashboard shows internet UDP separately.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -46,8 +55,10 @@ metadata:
   namespace: monitoring
 data:
   beyla-config.yml: |
-    prometheus_export:
-      port: 9400
+    otel_metrics_export:
+      endpoint: http://alloy-metrics.monitoring.svc.cluster.local:4318
+      protocol: http/protobuf
+      interval: 30s
       features:
         - network
     network:
@@ -56,28 +67,36 @@ data:
         - cni0
         - eth0   # LDC uplink
         - ens3   # Sysclay uplink (OpenStack public_wa1)
+        - ens18  # KRA (Proxmox VMs)
       cidrs:
         - 10.42.0.0/16
         - 10.43.0.0/16
         - 100.64.0.0/10
+        - 172.16.110.0/24
         - 172.16.0.0/12
         - 192.168.0.0/16
+        - 10.99.0.0/16
         - 10.0.0.0/8
+        - 185.242.32.0/22
+        - 87.205.14.224/32
+        - 20.52.52.88/32
         - 0.0.0.0/0
     attributes:
       kubernetes:
         enable: true
+      # Bounded labels only: src owner is a Service name for replies from a ClusterIP and empty for internet flows
+      # (runner pods as a source have unique names, Alloy drops those series); for the destination only the
+      # namespace and the owner kind (runner pods vs cache Deployments/StatefulSets).
       select:
         beyla_network_flow_bytes:
           include:
+            - src.cidr
+            - dst.cidr
+            - transport
             - k8s.src.namespace
             - k8s.src.owner.name
             - k8s.dst.namespace
-            - k8s.dst.owner.name
-            - src.address
-            - dst.address
-            - src.cidr
-            - dst.cidr
+            - k8s.dst.owner.type
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -99,16 +118,16 @@ spec:
       hostNetwork: true
       hostPID: true
       dnsPolicy: ClusterFirstWithHostNet
-      # All k3s workers in LDC and Sysclay (runner nodes). Control plane and KRA (offline) are left out.
+      # Every k3s worker in the cache zones (LDC, Sysclay, KRA Karpenter VMs); control plane left out.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [k3s-worker4, k3s-worker5, k3s-worker6, k3s-worker7,
-                             sysclay-k3s-worker-1, sysclay-k3s-worker-2, sysclay-k3s-worker-3]
+                  - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay, kra]}
+                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+      tolerations:
+        - {operator: Exists, effect: NoSchedule}
       containers:
         - name: beyla
           image: docker.io/grafana/beyla:3.46.0
