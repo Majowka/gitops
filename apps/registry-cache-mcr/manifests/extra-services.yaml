@@ -8,6 +8,8 @@ metadata:
   namespace: arc-runners
 spec:
   type: ClusterIP
+  # Fixed: containerd on the Sysclay nodes cannot resolve cluster DNS (k3s registries.yaml uses this address).
+  clusterIP: 10.43.2.151
   selector:
     app: registry-cache-mcr
   ports:
