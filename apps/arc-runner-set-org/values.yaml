@@ -173,6 +173,40 @@ template:
             # container jobs got no ACTIONS_RESULTS_URL and upload-artifact failed (mesh-manager CI 2026-12-10,
             # "Unable to get the ACTIONS_RESULTS_URL env variable"). No URL file = stock runner.
             # echo "http://actions-cache-${ZONE}.arc-runners.svc.cluster.local:3000/" > /buildx-config/actions-cache-url
+            # PyPI and npm of the zone (cache-pack, pypi-cache-<zone> and npm-cache-<zone>). A job-started hook
+            # (runner env ACTIONS_RUNNER_HOOK_JOB_STARTED) checks each proxy at the start of every job and only then
+            # writes its URL to GITHUB_ENV. Steps get GITHUB_ENV on the host and in `container:` jobs alike (docker
+            # exec -e), the runner's own env would not reach a job container. A proxy that does not answer = no
+            # variable = pypi.org / registry.npmjs.org directly. The job's own env (job/step `env:`) still wins.
+            cat > /buildx-config/job-started.sh <<'HOOK'
+            #!/bin/bash
+            # cache-pack: PyPI and npm from the zone's proxies (gitops apps/arc-runner-set-org). Never fails the job.
+            ZONE="@@ZONE@@"
+            [ "$ZONE" = "none" ] && exit 0
+            [ -n "$GITHUB_ENV" ] || exit 0
+            PYPI_HOST="pypi-cache-${ZONE}.arc-runners.svc.cluster.local"
+            NPM_HOST="npm-cache-${ZONE}.arc-runners.svc.cluster.local"
+            if curl -fsS -m 3 -o /dev/null "http://${PYPI_HOST}:5000/health" 2>/dev/null; then
+              {
+                echo "PIP_INDEX_URL=http://${PYPI_HOST}:5000/index/"
+                echo "PIP_TRUSTED_HOST=${PYPI_HOST}"
+                echo "UV_DEFAULT_INDEX=http://${PYPI_HOST}:5000/index/"
+                echo "UV_INSECURE_HOST=${PYPI_HOST}"
+              } >> "$GITHUB_ENV"
+              echo "cache-pack: PyPI from ${PYPI_HOST}"
+            else
+              echo "cache-pack: ${PYPI_HOST} does not answer, PyPI directly"
+            fi
+            if curl -fsS -m 3 -o /dev/null "http://${NPM_HOST}:4873/-/ping" 2>/dev/null; then
+              echo "NPM_CONFIG_REGISTRY=http://${NPM_HOST}:4873/" >> "$GITHUB_ENV"
+              echo "cache-pack: npm from ${NPM_HOST}"
+            else
+              echo "cache-pack: ${NPM_HOST} does not answer, npm directly"
+            fi
+            exit 0
+            HOOK
+            sed -i "s/@@ZONE@@/${ZONE}/" /buildx-config/job-started.sh
+            chmod 0755 /buildx-config/job-started.sh
         volumeMounts:
           - name: docker-config
             mountPath: /docker-config
@@ -406,6 +440,9 @@ template:
             value: "120"
           - name: BUILDX_CONFIG
             value: /home/runner/.docker/buildx
+          # PyPI/npm of the zone, see the hook in configure-registry-mirrors.
+          - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+            value: /home/runner/.docker/buildx/job-started.sh
           # DOCKER_CONFIG points to the shared work emptyDir rather than a
           # runner-only isolated volume. Copilot raised a credentials-isolation
           # concern (PR #67 discussion_r3335210483), but dind is privileged
