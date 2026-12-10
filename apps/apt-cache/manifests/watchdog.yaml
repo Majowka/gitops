@@ -2,7 +2,7 @@
 # apt-cache-watchdog: toggles CoreDNS rewrite rules based on per-zone cache health.
 #
 # Logic:
-#   all zones have ready endpoints   → apt-cache.override = 9 rewrite rules
+#   all zones have ready endpoints   → apt-cache.override = 9 rewrite rules + SRV block
 #                                      trafficDistribution: PreferClose routes
 #                                      runners to local-zone cache, no cross-VPN
 #   any zone has 0 ready endpoints   → apt-cache.override = ""
@@ -100,7 +100,10 @@ data:
 
     # Single-line JSON string value: \n = JSON newline escape, each rule on its own line.
     # Must stay in sync with nginx host→upstream map in apt-cache-config ConfigMap.
-    RULES="rewrite name exact archive.ubuntu.com      apt-cache.arc-runners.svc.cluster.local\nrewrite name exact security.ubuntu.com     apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ports.ubuntu.com        apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ubuntu.task.gda.pl      apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ftp.task.gda.pl         apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ftp.man.poznan.pl       apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ftp.icm.edu.pl          apt-cache.arc-runners.svc.cluster.local\nrewrite name exact deb.debian.org          apt-cache.arc-runners.svc.cluster.local\nrewrite name exact security.debian.org     apt-cache.arc-runners.svc.cluster.local"
+    # template SRV → NXDOMAIN: apt asks _http._tcp.<mirror> first and, when it gets a record
+    # (deb.debian.org → debian.map.fastlydns.net), connects to the SRV target, which the rewrite
+    # does not cover, so apt went straight to Fastly. Without SRV apt falls back to the A record.
+    RULES="rewrite name exact archive.ubuntu.com      apt-cache.arc-runners.svc.cluster.local\nrewrite name exact security.ubuntu.com     apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ports.ubuntu.com        apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ubuntu.task.gda.pl      apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ftp.task.gda.pl         apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ftp.man.poznan.pl       apt-cache.arc-runners.svc.cluster.local\nrewrite name exact ftp.icm.edu.pl          apt-cache.arc-runners.svc.cluster.local\nrewrite name exact deb.debian.org          apt-cache.arc-runners.svc.cluster.local\nrewrite name exact security.debian.org     apt-cache.arc-runners.svc.cluster.local\ntemplate IN SRV archive.ubuntu.com security.ubuntu.com ports.ubuntu.com ubuntu.task.gda.pl ftp.task.gda.pl ftp.man.poznan.pl ftp.icm.edu.pl deb.debian.org security.debian.org {\n  rcode NXDOMAIN\n}"
 
     ready_count() {
       # awk always exits 0 and prints a single integer — avoids grep -c exiting non-zero
