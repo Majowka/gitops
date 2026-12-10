@@ -29,12 +29,21 @@ stringData:
       - qemu-guest-agent
       - curl
     write_files:
-      # ghcr.io pulls of this node go through the KRA cache (apps/registry-cache, zone-kra-ghcr.yaml); containerd falls
-      # back to ghcr.io when the cache does not answer. Read by the k3s agent at its start.
+      # Image pulls of this node go through the KRA cache pack (cache-pack/zones.yaml, fixed ClusterIPs); containerd falls
+      # back to the registry when the cache does not answer. Read by the k3s agent at its start.
       - path: /etc/rancher/k3s/registries.yaml
         permissions: '0644'
         content: |
           mirrors:
+            docker.io:
+              endpoint:
+                - "http://10.43.225.92:5000"
+            mirror.gcr.io:
+              endpoint:
+                - "http://10.43.171.17:5000"
+            mcr.microsoft.com:
+              endpoint:
+                - "http://10.43.229.194:5000"
             ghcr.io:
               endpoint:
                 - "http://10.43.92.98:5000"
