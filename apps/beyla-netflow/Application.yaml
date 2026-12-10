@@ -1,7 +1,8 @@
 ---
-# Trial: network flow metrics per pod (eBPF, Grafana Beyla) on the k3s workers (LDC, Sysclay), to measure what runner
-# jobs fetch from the internet versus the local caches without router logs. Metrics stay on the node
-# (port 9400, scraped by hand); nothing is sent to Grafana Cloud.
+# Network flow metrics (eBPF, Grafana Beyla) on the k3s workers in the cache zones (LDC, Sysclay, KRA), to measure what
+# runner jobs fetch from the internet versus the local caches without router logs. Flows are aggregated by CIDR (no
+# addresses) and pushed over OTLP to the node-local alloy-metrics, which sends the cache dashboard's series to
+# Grafana Cloud. No port is opened on the nodes.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
