@@ -102,8 +102,6 @@ def cross_checks(cfg):
             for k in ("hub", "gcr", "mcr", "ghcr"):
                 if f'"http://{spec["ips"][k]}:5000"' not in cloud_init:
                     errors.append(f"karpenter cloud-init registries.yaml: {z} {k} mirror {spec['ips'][k]} missing")
-    if 'actions-cache-${ZONE}.arc-runners.svc.cluster.local:3000/' not in runners:
-        errors.append("arc-runner-set-org: Actions cache URL is not chosen by ${ZONE}")
     if '[registry."ghcr.io"]' not in runners:
         errors.append("arc-runner-set-org: buildkit has no ghcr.io mirror (zone layer store)")
     if 'registry-cache-ghcr-${ZONE}-blobs' not in runners:

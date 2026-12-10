@@ -169,9 +169,10 @@ template:
               insecure = true
             EOF
             fi
-            # GitHub Actions cache of the zone (cache-pack, actions-cache-<zone>). Read by the runner image
-            # (Majowka/arc-runner run-with-cache.sh), which uses it only while /health answers.
-            echo "http://actions-cache-${ZONE}.arc-runners.svc.cluster.local:3000/" > /buildx-config/actions-cache-url
+            # GitHub Actions cache of the zone (cache-pack, actions-cache-<zone>): OFF. With the patched runner,
+            # container jobs got no ACTIONS_RESULTS_URL and upload-artifact failed (mesh-manager CI 2026-12-10,
+            # "Unable to get the ACTIONS_RESULTS_URL env variable"). No URL file = stock runner.
+            # echo "http://actions-cache-${ZONE}.arc-runners.svc.cluster.local:3000/" > /buildx-config/actions-cache-url
         volumeMounts:
           - name: docker-config
             mountPath: /docker-config
