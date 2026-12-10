@@ -12,8 +12,9 @@ across the VPN to another DC. When the local cache does not answer, the client g
 | gcr | mirror.gcr.io | runner dockerd (/etc/hosts), buildkit, node containerd | `apps/registry-cache-gcr/manifests/zone-<z>.yaml` |
 | mcr | mcr.microsoft.com | runner dockerd (/etc/hosts), buildkit, node containerd | `apps/registry-cache-mcr/manifests/zone-<z>.yaml` |
 | ghcr | ghcr.io (no credentials, token of the client) | node containerd | `apps/registry-cache/manifests/zone-<z>-ghcr.yaml` |
-| ghcr_blobs | ghcr.io layers, filled by the runners | runner dockerd (`certs.d/ghcr.io/hosts.toml`, pull only) | `apps/registry-cache/manifests/zone-<z>-ghcr-blobs.yaml` |
+| ghcr_blobs | ghcr.io layers, filled by the runners | runner dockerd (`certs.d/ghcr.io/hosts.toml`, pull only) and buildkit (`buildkitd.toml` mirror) | `apps/registry-cache/manifests/zone-<z>-ghcr-blobs.yaml` |
 | apt | Ubuntu/Debian mirrors | runner pods (/etc/hosts), CoreDNS rewrite | `apps/apt-cache/manifests/zone-<z>.yaml` |
+| actions_cache | GitHub Actions cache (actions/cache, setup-* `cache:`) | patched runner (Majowka/arc-runner `run-with-cache.sh`), only while `/health` answers | `apps/registry-cache/manifests/zone-<z>-actions-cache.yaml` |
 
 Plus, outside this repository: node mirrors in ans_inventory `group_vars/all/cache_pack.yml` (same ClusterIPs) and
 the zone label from the zone-labeler (ans_playbooks `roles/arc_setup/tasks/registry_cache_topology.yml`).

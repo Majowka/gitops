@@ -6,7 +6,8 @@
 
 Generated per zone: apps/registry-cache{,-gcr,-mcr}/manifests/zone-<z>.yaml (Docker Hub, mirror.gcr.io, MCR),
 apps/registry-cache/manifests/zone-<z>-ghcr.yaml (ghcr.io proxy for containerd), zone-<z>-ghcr-blobs.yaml (ghcr.io
-layer store for the runners' dockerd), apps/apt-cache/manifests/zone-<z>.yaml (apt). Also checks that the apt
+layer store for the runners' dockerd and buildkit), apps/apt-cache/manifests/zone-<z>.yaml (apt),
+apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache). Also checks that the apt
 watchdog and the Karpenter cloud-init know every zone.
 """
 import ipaddress
@@ -27,6 +28,7 @@ COMPONENTS = {
     "ghcr": ("ghcr.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr.yaml", "ghcr"),
     "ghcr_blobs": ("ghcr-blobs.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr-blobs.yaml", "ghcr_blobs"),
     "apt": ("apt.yaml", "apps/apt-cache/manifests/zone-{z}.yaml", "apt"),
+    "actions_cache": ("actions-cache.yaml", "apps/registry-cache/manifests/zone-{z}-actions-cache.yaml", "actions_cache"),
 }
 SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")
 
@@ -76,6 +78,9 @@ def render():
                 t = t.replace(f"@IP_{k.upper()}@", spec["ips"][k])
             for k, v in sizes.items():
                 t = t.replace(f"@SIZE_{k.upper()}@", v)
+                # byte budget for servers that need a number: 80% of the emptyDir limit
+                if v.endswith("Gi"):
+                    t = t.replace(f"@BYTES_{k.upper()}@", str(int(float(v[:-2]) * 0.8 * 2**30)))
             t = t.replace("@ZONE@", z).replace("@TITLE@", spec["title"])
             left = sorted(set(re.findall(r"@[A-Z_]+@", t)))
             if left:
@@ -97,6 +102,10 @@ def cross_checks(cfg):
             for k in ("hub", "gcr", "mcr", "ghcr"):
                 if f'"http://{spec["ips"][k]}:5000"' not in cloud_init:
                     errors.append(f"karpenter cloud-init registries.yaml: {z} {k} mirror {spec['ips'][k]} missing")
+    if 'actions-cache-${ZONE}.arc-runners.svc.cluster.local:3000/' not in runners:
+        errors.append("arc-runner-set-org: Actions cache URL is not chosen by ${ZONE}")
+    if '[registry."ghcr.io"]' not in runners:
+        errors.append("arc-runner-set-org: buildkit has no ghcr.io mirror (zone layer store)")
     if 'registry-cache-ghcr-${ZONE}-blobs' not in runners:
         errors.append("arc-runner-set-org: ghcr blob store is not chosen by ${ZONE}")
     return errors
