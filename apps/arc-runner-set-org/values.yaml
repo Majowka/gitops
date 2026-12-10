@@ -77,14 +77,19 @@ template:
       # Tool cache of actions/setup-python, setup-node, setup-go (RUNNER_TOOL_CACHE, default _work/_tool) kept on
       # the node (hostPath) instead of the pod's emptyDir: a Python/Node/Go version is downloaded from GitHub
       # release assets once per node, not once per job (~0.8 GB per mesh-manager CI run before). The path stays the
-      # runner's default, so container: jobs get it as /__t as before (dind mounts the same volume). Runner pods on
+      # runner's default, so container: jobs get it as /__w/_tool as before (dind mounts the same volume). Runner pods on
       # one node share it, like a GitHub-hosted image's /opt/hostedtoolcache. This init removes what an
-      # interrupted install left (version dir without its <arch>.complete marker, older than 60 min), keeps the
-      # cache under 4 GiB (oldest installs first) and gives files a container: job wrote as root back to the
-      # runner user. A version installed in the last 2 h or with a file read in the last 24 h is never removed:
-      # a job in another pod on the node may be using it. Reads are seen through atime; the nodes mount with
-      # relatime, which updates atime on a read once it is a day old, so any read in the last 24 h leaves an
-      # atime newer than 24 h. Local disk only: no network dependency, nothing to fail open.
+      # interrupted install left (version dir without its <arch>.complete marker, older than 180 min), keeps the
+      # cache under 4 GiB (oldest installs first, not those in use) and gives files a container: job wrote as root back to the
+      # runner user. Local disk only: no network dependency, nothing to fail open.
+      # Eviction skips what other pods on the node may be running: installs whose .complete marker is younger than
+      # 2 h and installs with any file read in the last 24 h (atime; the nodes mount with relatime, which updates
+      # atime on a read once it is a day old, so a read in the last 24 h always leaves an atime newer than 24 h).
+      # A marker-less dir counts as interrupted only after 180 min. Under a burst the 4 GiB cap is therefore soft.
+      # TOOLCACHE_LIMIT_MB / TOOLCACHE_TARGET_MB (env) override 4096 / 3072.
+      # SECURITY DECISION (accepted): the cache is shared by all jobs on a node, so a job can plant a tool that a
+      # later job executes. Accepted because this scale set serves only org-owned repos (no fork PRs) and runner
+      # pods are ephemeral; revisit if public/fork-triggered workflows are added.
       - name: init-toolcache
         image: ghcr.io/majowka/arc-runner:latest
         securityContext:
@@ -97,18 +102,18 @@ template:
             for m in "$D"/*/*/*; do
               [ -d "$m" ] || continue
               [ -f "$m.complete" ] && continue
-              [ -n "$(find "$m" -maxdepth 0 -mmin +60)" ] || continue
+              [ -n "$(find "$m" -maxdepth 0 -mmin +180)" ] || continue
               echo "toolcache: niepelna instalacja, usuwam ${m#$D/}"
               rm -rf "$m"
             done
             LIMIT_MB=${TOOLCACHE_LIMIT_MB:-4096}
             TARGET_MB=${TOOLCACHE_TARGET_MB:-3072}
             if [ "$(du -sm "$D" | cut -f1)" -gt "$LIMIT_MB" ]; then
-              for m in $(ls -tr "$D"/*/*/*.complete 2>/dev/null); do
+              for m in $(find "$D" -mindepth 3 -maxdepth 3 -name '*.complete' -mmin +120 -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-); do
                 [ "$(du -sm "$D" | cut -f1)" -le "$TARGET_MB" ] && break
                 a="${m%.complete}"
-                if [ -n "$(find "$m" -mmin -120)" ] || [ -n "$(find "$a" -type f -amin -1440 | head -n1)" ]; then
-                  echo "toolcache: ponad ${LIMIT_MB} MB, ${a#$D/} uzywana w ostatnich 24 h, zostaje"
+                if [ -n "$(find "$a" -type f -amin -1440 | head -n1)" ]; then
+                  echo "toolcache: ponad ${LIMIT_MB} MB, ${a#$D/} czytana w ostatnich 24 h, zostaje"
                   continue
                 fi
                 echo "toolcache: ponad ${LIMIT_MB} MB, usuwam ${a#$D/}"
