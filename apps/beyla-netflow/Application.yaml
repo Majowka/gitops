@@ -1,5 +1,5 @@
 ---
-# Trial: network flow metrics per pod (eBPF, Grafana Beyla) on one LDC runner node, to measure what runner
+# Trial: network flow metrics per pod (eBPF, Grafana Beyla) on the k3s workers (LDC, Sysclay), to measure what runner
 # jobs fetch from the internet versus the local caches without router logs. Metrics stay on the node
 # (port 9400, scraped by hand); nothing is sent to Grafana Cloud.
 apiVersion: argoproj.io/v1alpha1
