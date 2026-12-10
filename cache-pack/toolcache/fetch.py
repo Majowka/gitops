@@ -114,6 +114,15 @@ def main():
             t, v, s = line.split()
             index[(t, v)] = s
     keep, failed = {}, 0
+
+    def keep_previous(tool, spec):
+        # a spec that failed this round keeps the version it was served before (e.g. a new patch release whose
+        # download failed), so runners do not lose it until the next successful round
+        old = [k for k in index if k[0] == tool and (k[1] == spec or k[1].startswith(spec + "."))
+               and os.path.exists(os.path.join(OUT, k[0], k[1], "x64.tar.gz"))]
+        for k in old:
+            keep[k] = index[k]
+            print(f"toolcache: {tool} {spec}: keeping {k[1]} from the previous round", file=sys.stderr)
     for key, specs in WANT.items():
         repo, tool = SOURCES[key]
         try:
@@ -128,6 +137,7 @@ def main():
             version, f = resolve_go(spec, manifest) if key == "go" else resolve(key, spec, manifest)
             if not version:
                 print(f"toolcache: {key} {spec}: no linux x64 release", file=sys.stderr)
+                keep_previous(tool, spec)
                 failed += 1
                 continue
             tgz = os.path.join(OUT, tool, version, "x64.tar.gz")
@@ -151,6 +161,7 @@ def main():
                 print(f"toolcache: {tool} {version} ({spec}) ok, archive sha256 {want_sha}")
             except Exception as e:
                 print(f"toolcache: {tool} {version} ({spec}): {e}", file=sys.stderr)
+                keep_previous(tool, spec)
                 failed += 1
     with open(p + ".tmp", "w") as fh:
         for (t, v), s in sorted(keep.items()):
