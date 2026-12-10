@@ -53,11 +53,17 @@ template:
       # Tool cache of actions/setup-python, setup-node, setup-go (RUNNER_TOOL_CACHE, default _work/_tool) kept on
       # the node (hostPath) instead of the pod's emptyDir: a Python/Node/Go version is downloaded from GitHub
       # release assets once per node, not once per job (~0.8 GB per mesh-manager CI run before). The path stays the
-      # runner's default, so container: jobs get it as /__t as before (dind mounts the same volume). Runner pods on
+      # runner's default, so container: jobs get it as /__w/_tool as before (dind mounts the same volume). Runner pods on
       # one node share it, like a GitHub-hosted image's /opt/hostedtoolcache. This init removes what an
-      # interrupted install left (version dir without its <arch>.complete marker, older than 60 min), keeps the
-      # cache under 4 GiB (oldest installs first) and gives files a container: job wrote as root back to the
+      # interrupted install left (version dir without its <arch>.complete marker, older than 180 min), keeps the
+      # cache under 4 GiB (oldest installs first, only those older than 24 h) and gives files a container: job wrote as root back to the
       # runner user. Local disk only: no network dependency, nothing to fail open.
+      # Eviction is age-gated because other pods on the node run from the cache: only installs whose .complete marker
+      # is older than 24 h are evicted (longer than any job; GitHub default timeout is 6 h) and a marker-less dir
+      # counts as interrupted only after 180 min. Under a burst the 4 GiB cap is therefore soft.
+      # SECURITY DECISION (accepted): the cache is shared by all jobs on a node, so a job can plant a tool that a
+      # later job executes. Accepted because this scale set serves only org-owned repos (no fork PRs) and runner
+      # pods are ephemeral; revisit if public/fork-triggered workflows are added.
       - name: init-toolcache
         image: ghcr.io/majowka/arc-runner:latest
         securityContext:
@@ -70,12 +76,12 @@ template:
             for m in "$D"/*/*/*; do
               [ -d "$m" ] || continue
               [ -f "$m.complete" ] && continue
-              [ -n "$(find "$m" -maxdepth 0 -mmin +60)" ] || continue
+              [ -n "$(find "$m" -maxdepth 0 -mmin +180)" ] || continue
               echo "toolcache: niepelna instalacja, usuwam ${m#$D/}"
               rm -rf "$m"
             done
             if [ "$(du -sk "$D" | cut -f1)" -gt 4194304 ]; then
-              for m in $(ls -tr "$D"/*/*/*.complete 2>/dev/null); do
+              for m in $(find "$D" -mindepth 3 -maxdepth 3 -name '*.complete' -mmin +1440 -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-); do
                 [ "$(du -sk "$D" | cut -f1)" -le 3145728 ] && break
                 a="${m%.complete}"
                 echo "toolcache: ponad 4 GiB, usuwam ${a#$D/}"
