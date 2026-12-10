@@ -7,7 +7,7 @@
 Generated per zone: apps/registry-cache{,-gcr,-mcr}/manifests/zone-<z>.yaml (Docker Hub, mirror.gcr.io, MCR),
 apps/registry-cache/manifests/zone-<z>-ghcr.yaml (ghcr.io proxy for containerd), zone-<z>-ghcr-blobs.yaml (ghcr.io
 layer store for the runners' dockerd and buildkit), apps/apt-cache/manifests/zone-<z>.yaml (apt),
-apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache), zone-<z>-pypi.yaml (PyPI, proxpi),
+apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache), zone-<z>-ecr.yaml (public.ecr.aws), zone-<z>-pypi.yaml (PyPI, proxpi),
 zone-<z>-npm.yaml (npm, Verdaccio), zone-<z>-toolcache.yaml (setup-* tool cache) and its shared
 toolcache-config.yaml. Also checks that the apt
 watchdog and the Karpenter cloud-init know every zone.
@@ -27,6 +27,7 @@ COMPONENTS = {
     "hub": ("hub.yaml", "apps/registry-cache/manifests/zone-{z}.yaml", "hub"),
     "gcr": ("gcr.yaml", "apps/registry-cache-gcr/manifests/zone-{z}.yaml", "gcr"),
     "mcr": ("mcr.yaml", "apps/registry-cache-mcr/manifests/zone-{z}.yaml", "mcr"),
+    "ecr": ("ecr.yaml", "apps/registry-cache/manifests/zone-{z}-ecr.yaml", "ecr"),
     "ghcr": ("ghcr.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr.yaml", "ghcr"),
     "ghcr_blobs": ("ghcr-blobs.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr-blobs.yaml", "ghcr_blobs"),
     "apt": ("apt.yaml", "apps/apt-cache/manifests/zone-{z}.yaml", "apt"),
@@ -70,7 +71,7 @@ def render():
     errors, files, seen_ips = [], {}, {}
     for z, spec in cfg["zones"].items():
         sizes = {**cfg["defaults"]["sizes"], **spec.get("sizes", {})}
-        for k in ("hub", "gcr", "mcr", "ghcr"):
+        for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
             ip = spec["ips"][k]
             if ipaddress.ip_address(ip) not in SERVICE_CIDR:
                 errors.append(f"{z}: {k} ClusterIP {ip} outside {SERVICE_CIDR}")
@@ -81,7 +82,7 @@ def render():
             tpl, out, size_key = COMPONENTS[name]
             t = (PACK / "templates" / tpl).read_text(encoding="utf-8")
             t = t.replace("@PLACEMENT@\n", placement(z, spec))
-            for k in ("hub", "gcr", "mcr", "ghcr"):
+            for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
                 t = t.replace(f"@IP_{k.upper()}@", spec["ips"][k])
             for k, v in sizes.items():
                 t = t.replace(f"@SIZE_{k.upper()}@", v)
@@ -126,11 +127,13 @@ def cross_checks(cfg):
             if f'ZONES="' not in watchdog or z not in watchdog.split('ZONES="', 1)[1].split('"', 1)[0].split():
                 errors.append(f"apt watchdog: zone {z} missing from ZONES")
         if "nodepool" in spec["placement"]:
-            for k in ("hub", "gcr", "mcr", "ghcr"):
+            for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
                 if f'"http://{spec["ips"][k]}:5000"' not in cloud_init:
                     errors.append(f"karpenter cloud-init registries.yaml: {z} {k} mirror {spec['ips'][k]} missing")
     if '[registry."ghcr.io"]' not in runners:
         errors.append("arc-runner-set-org: buildkit has no ghcr.io mirror (zone layer store)")
+    if '[registry."public.ecr.aws"]' not in runners or "certs.d/public.ecr.aws" not in runners:
+        errors.append("arc-runner-set-org: public.ecr.aws not mirrored to registry-cache-ecr-${ZONE} (buildkit, dind)")
     if 'registry-cache-ghcr-${ZONE}-blobs' not in runners:
         errors.append("arc-runner-set-org: ghcr blob store is not chosen by ${ZONE}")
     if "ACTIONS_RUNNER_HOOK_JOB_STARTED" not in runners or 'pypi-cache-${ZONE}' not in runners \

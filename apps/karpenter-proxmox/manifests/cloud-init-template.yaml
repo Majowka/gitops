@@ -47,6 +47,9 @@ stringData:
             ghcr.io:
               endpoint:
                 - "http://10.43.92.98:5000"
+            public.ecr.aws:
+              endpoint:
+                - "http://10.43.92.103:5000"
       - path: /root/.tskey
         permissions: '0600'
         content: {{ get .Values "TsAuthKey" | quote }}
