@@ -31,6 +31,10 @@ spec:
             # sprawdzic bledow pulla "content descriptor not found".
             - name: OTEL_TRACES_EXPORTER
               value: none
+            # Poziom debug (domyslny w registry:3) wypisuje spany OTel mimo exportera "none" i log rotuje
+            # w niecala godzine. Na info zostaja linie dostepu z kodem odpowiedzi.
+            - name: REGISTRY_LOG_LEVEL
+              value: info
             - name: REGISTRY_PROXY_REMOTEURL
               value: https://mirror.gcr.io
             - name: REGISTRY_STORAGE_FILESYSTEM_ROOTDIRECTORY

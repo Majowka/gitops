@@ -9,7 +9,7 @@ across the VPN to another DC. When the local cache does not answer, the client g
 | Component | Upstream | Used by | File |
 |---|---|---|---|
 | hub | registry-1.docker.io | runner dockerd/buildkit (registry-mirrors), node containerd | `apps/registry-cache/manifests/zone-<z>.yaml` |
-| gcr | mirror.gcr.io | runner dockerd (/etc/hosts), buildkit, node containerd | `apps/registry-cache-gcr/manifests/zone-<z>.yaml` |
+| gcr | mirror.gcr.io | runner dockerd (certs.d hosts.toml z fallbackiem, `GCR_CACHE_OFF_ZONES`), buildkit, node containerd | `apps/registry-cache-gcr/manifests/zone-<z>.yaml` |
 | mcr | mcr.microsoft.com | runner dockerd (/etc/hosts), buildkit, node containerd | `apps/registry-cache-mcr/manifests/zone-<z>.yaml` |
 | ghcr | ghcr.io (no credentials, token of the client) | node containerd | `apps/registry-cache/manifests/zone-<z>-ghcr.yaml` |
 | ghcr_blobs | ghcr.io layers, filled by the runners | runner dockerd (`certs.d/ghcr.io/hosts.toml`, pull only) and buildkit (`buildkitd.toml` mirror) | `apps/registry-cache/manifests/zone-<z>-ghcr-blobs.yaml` |

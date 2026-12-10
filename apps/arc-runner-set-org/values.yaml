@@ -235,6 +235,9 @@ template:
             valueFrom:
               fieldRef:
                 fieldPath: spec.nodeName
+          # Strefy (spacja miedzy nazwami), w ktorych dind nie uzywa cache gcr. Puste = cache wszedzie.
+          - name: GCR_CACHE_OFF_ZONES
+            value: ""
         command:
           - sh
           - -c
@@ -243,11 +246,31 @@ template:
             EXTRA_HOSTS=/tmp/cache-hosts
             echo "# runner-cache-hosts" > "$EXTRA_HOSTS"
             ZONE=$(cat /zone-info/zone 2>/dev/null || echo "vrtx")
-            CACHE_HOST="registry-cache-gcr-${ZONE}.arc-runners.svc.cluster.local"
-            CACHE_IP=$(getent hosts "$CACHE_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
-            if [ -n "$CACHE_IP" ] && wget -q --spider --timeout=2 "http://${CACHE_HOST}:5000/v2/" 2>/dev/null; then
-              echo "${CACHE_IP} mirror.gcr.io" >> "$EXTRA_HOSTS"
-            fi
+            # mirror.gcr.io: cache strefy jako mirror w certs.d/hosts.toml, nie w /etc/hosts. Przy /etc/hosts
+            # kazde 404 z cache konczylo pull bledem "could not fetch content descriptor ... not found"
+            # (mesh-manager#7411); z hosts.toml containerd przy bledzie cache bierze blob z mirror.gcr.io.
+            # Petla trzyma hosts.toml tylko gdy cache odpowiada (cache bez odpowiedzi to timeouty na kazdym
+            # blobie). Wylaczenie dla strefy: dopisz ja do GCR_CACHE_OFF_ZONES w env tego kontenera.
+            case " ${GCR_CACHE_OFF_ZONES} " in
+              *" ${ZONE} "*)
+                echo "gcr-cache: zone=${ZONE} wylaczony (GCR_CACHE_OFF_ZONES) — mirror.gcr.io bezposrednio"
+                ;;
+              *)
+                (
+                  GCR_CACHE="registry-cache-gcr-${ZONE}.arc-runners.svc.cluster.local:5000"
+                  HOSTS=/etc/docker/certs.d/mirror.gcr.io
+                  while true; do
+                    if wget -q -T 2 -O /dev/null "http://${GCR_CACHE}/v2/" 2>/dev/null; then
+                      mkdir -p "$HOSTS"
+                      printf 'server = "https://mirror.gcr.io"\n[host."http://%s"]\n  capabilities = ["pull", "resolve"]\n' "$GCR_CACHE" > "$HOSTS/hosts.toml.tmp" && mv "$HOSTS/hosts.toml.tmp" "$HOSTS/hosts.toml"
+                    else
+                      rm -f "$HOSTS/hosts.toml"
+                    fi
+                    sleep 5
+                  done
+                ) &
+                ;;
+            esac
             MCR_CACHE_HOST="registry-cache-mcr-${ZONE}.arc-runners.svc.cluster.local"
             MCR_CACHE_IP=$(getent hosts "$MCR_CACHE_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
             if [ -n "$MCR_CACHE_IP" ] && wget -q --spider --timeout=2 "http://${MCR_CACHE_HOST}:5000/v2/" 2>/dev/null; then
