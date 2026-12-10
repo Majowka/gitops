@@ -92,37 +92,22 @@ template:
           - -c
           - |
             ZONE=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels.topology\.kubernetes\.io/zone}')
+            # Cache pack (cache-pack/zones.yaml): every zone has its own Docker Hub, gcr, MCR, ghcr and apt caches,
+            # named <cache>-<zone>. A node without a zone label, or a zone without a pack, gets no cache at all:
+            # pulls go straight to the internet, never across the VPN to another DC.
             if [ -z "$ZONE" ]; then
-              echo "WARNING: zone label missing on $NODE_NAME, defaulting to vrtx"
-              ZONE="vrtx"
+              echo "WARNING: zone label missing on $NODE_NAME, no local caches (direct internet)"
+              ZONE="none"
             fi
-            # Caches exist only for ldc, sysclay and vrtx. Any other zone (e.g.
-            # kra-proxmox-NN on Karpenter nodes) would point at a missing
-            # Service and pull straight from the internet. Use the sysclay
-            # cache there (measured from KRA: ~20 MB/s vs ~2.5 MB/s for ldc).
-            case "$ZONE" in
-              ldc|sysclay|vrtx) ;;
-              *) ZONE="sysclay" ;;
-            esac
-            # The apt cache has no KRA replica yet: keep the zone it resolved to.
-            echo "$ZONE" > /zone-info/apt-zone
-            # KRA Karpenter pool: its own Docker Hub, gcr and MCR caches (apps/registry-cache*, zone-kra.yaml).
+            # KRA Karpenter pool: zone kra (its nodes may not be labelled yet when the first runner starts).
             POOL=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels.karpenter\.sh/nodepool}')
             [ "$POOL" = "kamil-poc" ] && ZONE="kra"
+            echo "$ZONE" > /zone-info/apt-zone
             echo "$ZONE" > /zone-info/zone
-            # PoC, KRA Karpenter pool only: ghcr.io layers from the in-cluster store
-            # (apps/registry-cache, zone-kra-ghcr-blobs.yaml). Only "pull": tags are
-            # resolved at ghcr.io with the job's token, a missing blob (404) comes from
-            # ghcr.io too, push stays direct. The dind container fills the store and
-            # removes hosts.toml while the store does not answer.
-            if [ "$POOL" = "kamil-poc" ]; then
-              echo "http://registry-cache-ghcr-kra-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
-            elif [ "$ZONE" = "ldc" ]; then
-              # LDC and Sysclay: the same store pattern (apps/registry-cache, zone-{ldc,sysclay}-ghcr-blobs.yaml).
-              echo "http://registry-cache-ghcr-ldc-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
-            elif [ "$ZONE" = "sysclay" ]; then
-              echo "http://registry-cache-ghcr-sysclay-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
-            fi
+            # ghcr.io layers from the zone's store (cache-pack, zone-<zone>-ghcr-blobs.yaml). Only "pull": tags are
+            # resolved at ghcr.io with the job's token, a missing blob (404) comes from ghcr.io too, push stays
+            # direct. The dind container fills the store and removes hosts.toml while the store does not answer.
+            echo "http://registry-cache-ghcr-${ZONE}-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
             cat > /docker-config/daemon.json <<EOF
             {
               "registry-mirrors": [

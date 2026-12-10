@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Render the per-location cache pack from cache-pack/zones.yaml and cache-pack/templates.
+
+  python3 scripts/cache-pack.py           write the generated files
+  python3 scripts/cache-pack.py --check   exit 1 if a generated file is missing or differs, or a rule is broken
+
+Generated per zone: apps/registry-cache{,-gcr,-mcr}/manifests/zone-<z>.yaml (Docker Hub, mirror.gcr.io, MCR),
+apps/registry-cache/manifests/zone-<z>-ghcr.yaml (ghcr.io proxy for containerd), zone-<z>-ghcr-blobs.yaml (ghcr.io
+layer store for the runners' dockerd), apps/apt-cache/manifests/zone-<z>.yaml (apt). Also checks that the apt
+watchdog and the Karpenter cloud-init know every zone.
+"""
+import ipaddress
+import pathlib
+import re
+import sys
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PACK = ROOT / "cache-pack"
+
+COMPONENTS = {
+    # name: (template, output path, size key)
+    "hub": ("hub.yaml", "apps/registry-cache/manifests/zone-{z}.yaml", "hub"),
+    "gcr": ("gcr.yaml", "apps/registry-cache-gcr/manifests/zone-{z}.yaml", "gcr"),
+    "mcr": ("mcr.yaml", "apps/registry-cache-mcr/manifests/zone-{z}.yaml", "mcr"),
+    "ghcr": ("ghcr.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr.yaml", "ghcr"),
+    "ghcr_blobs": ("ghcr-blobs.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr-blobs.yaml", "ghcr_blobs"),
+    "apt": ("apt.yaml", "apps/apt-cache/manifests/zone-{z}.yaml", "apt"),
+}
+SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")
+
+
+def placement(z, spec):
+    p = spec["placement"]
+    if "nodepool" in p:
+        return f"      nodeSelector:\n        karpenter.sh/nodepool: {p['nodepool']}\n"
+    return (
+        "      affinity:\n"
+        "        nodeAffinity:\n"
+        "          requiredDuringSchedulingIgnoredDuringExecution:\n"
+        "            nodeSelectorTerms:\n"
+        "              - matchExpressions:\n"
+        "                  - key: topology.kubernetes.io/zone\n"
+        "                    operator: In\n"
+        f"                    values: [\"{p['zone']}\"]\n"
+        "                  - key: node-role.kubernetes.io/control-plane\n"
+        "                    operator: DoesNotExist\n"
+    )
+
+
+def components(spec):
+    names = list(COMPONENTS)
+    if spec.get("legacy_hub_gcr_mcr"):
+        names = [n for n in names if n not in ("hub", "gcr", "mcr")]
+    return [n for n in names if n not in spec.get("skip", [])]
+
+
+def render():
+    cfg = yaml.safe_load((PACK / "zones.yaml").read_text(encoding="utf-8"))
+    errors, files, seen_ips = [], {}, {}
+    for z, spec in cfg["zones"].items():
+        sizes = {**cfg["defaults"]["sizes"], **spec.get("sizes", {})}
+        for k in ("hub", "gcr", "mcr", "ghcr"):
+            ip = spec["ips"][k]
+            if ipaddress.ip_address(ip) not in SERVICE_CIDR:
+                errors.append(f"{z}: {k} ClusterIP {ip} outside {SERVICE_CIDR}")
+            if ip in seen_ips:
+                errors.append(f"{z}: {k} ClusterIP {ip} already used by {seen_ips[ip]}")
+            seen_ips[ip] = f"{z}/{k}"
+        for name in components(spec):
+            tpl, out, size_key = COMPONENTS[name]
+            t = (PACK / "templates" / tpl).read_text(encoding="utf-8")
+            t = t.replace("@PLACEMENT@\n", placement(z, spec))
+            for k in ("hub", "gcr", "mcr", "ghcr"):
+                t = t.replace(f"@IP_{k.upper()}@", spec["ips"][k])
+            for k, v in sizes.items():
+                t = t.replace(f"@SIZE_{k.upper()}@", v)
+            t = t.replace("@ZONE@", z).replace("@TITLE@", spec["title"])
+            left = sorted(set(re.findall(r"@[A-Z_]+@", t)))
+            if left:
+                errors.append(f"{out.format(z=z)}: unresolved placeholders {left}")
+            files[out.format(z=z)] = t
+    return cfg, files, errors
+
+
+def cross_checks(cfg):
+    errors = []
+    watchdog = (ROOT / "apps/apt-cache/manifests/watchdog.yaml").read_text(encoding="utf-8")
+    cloud_init = (ROOT / "apps/karpenter-proxmox/manifests/cloud-init-template.yaml").read_text(encoding="utf-8")
+    runners = (ROOT / "apps/arc-runner-set-org/values.yaml").read_text(encoding="utf-8")
+    for z, spec in cfg["zones"].items():
+        if "apt" in components(spec) or z in ("ldc", "sysclay"):
+            if f'ZONES="' not in watchdog or z not in watchdog.split('ZONES="', 1)[1].split('"', 1)[0].split():
+                errors.append(f"apt watchdog: zone {z} missing from ZONES")
+        if "nodepool" in spec["placement"]:
+            for k in ("hub", "gcr", "mcr", "ghcr"):
+                if f'"http://{spec["ips"][k]}:5000"' not in cloud_init:
+                    errors.append(f"karpenter cloud-init registries.yaml: {z} {k} mirror {spec['ips'][k]} missing")
+    if 'registry-cache-ghcr-${ZONE}-blobs' not in runners:
+        errors.append("arc-runner-set-org: ghcr blob store is not chosen by ${ZONE}")
+    return errors
+
+
+def main():
+    check = "--check" in sys.argv[1:]
+    cfg, files, errors = render()
+    errors += cross_checks(cfg)
+    for path, content in sorted(files.items()):
+        p = ROOT / path
+        current = p.read_text(encoding="utf-8") if p.exists() else None
+        if current == content:
+            continue
+        if check:
+            errors.append(f"{path}: {'missing' if current is None else 'differs from the template'}")
+        else:
+            p.write_text(content, encoding="utf-8", newline="\n")
+            print(f"written {path}")
+    for e in errors:
+        print(f"ERROR {e}", file=sys.stderr)
+    if not errors and check:
+        print(f"cache pack OK: {len(cfg['zones'])} zones, {len(files)} files")
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()

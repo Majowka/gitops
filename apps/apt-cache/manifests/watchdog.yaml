@@ -8,6 +8,11 @@
 #   any zone has 0 ready endpoints   → apt-cache.override = ""
 #                                      apt hostnames resolve to real internet IPs
 #                                      → direct internet, no cross-zone VPN fallback
+#   a zone with no Ready worker node is skipped (e.g. KRA switched off): nothing
+#   runs there, so its missing cache must not switch the other zones to internet.
+#
+# ZONES must list every zone of cache-pack/zones.yaml with an apt cache
+# (scripts/cache-pack.py --check verifies it).
 #
 # Debounce: zone must have 0 ready endpoints for 2 consecutive checks (~30s)
 # before the rewrite is disabled, to avoid flapping on brief pod restarts.
@@ -89,7 +94,7 @@ data:
     NS="arc-runners"
     CM_NS="kube-system"
     CM="coredns-custom"
-    ZONES="sysclay ldc"
+    ZONES="sysclay ldc kra"
     INTERVAL=15
     DEBOUNCE=2
 
@@ -123,38 +128,30 @@ data:
         --patch "{\"data\":{\"apt-cache.override\":\"${value}\",\"apt-cache.server\":\"\"}}"
     }
 
-    fail_sysclay=0; fail_ldc=0
+    ready_nodes() {
+      kubectl get nodes -l "topology.kubernetes.io/zone=${1},!node-role.kubernetes.io/control-plane" \
+        -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="Ready")]}{.status}{"\n"}{end}{end}' \
+        2>/dev/null | awk '$0=="True"{c++} END{print c+0}'
+    }
+    for z in $ZONES; do eval "fail_${z}=0"; done
     LAST=""
 
     echo "$(date -u +%FT%TZ) apt-cache-watchdog started (interval=${INTERVAL}s debounce=${DEBOUNCE})"
 
     while true; do
       for z in $ZONES; do
-        n=$(ready_count "$z")
-        case "$z" in
-          sysclay) prev=$fail_sysclay ;;
-          ldc)  prev=$fail_ldc ;;
-        esac
-        if [ "$n" -gt 0 ]; then
-          case "$z" in
-            sysclay) fail_sysclay=0 ;;
-            ldc)  fail_ldc=0 ;;
-          esac
+        eval "prev=\$fail_${z}"
+        if [ "$(ready_nodes "$z")" -eq 0 ] || [ "$(ready_count "$z")" -gt 0 ]; then
+          eval "fail_${z}=0"
         else
-          case "$z" in
-            sysclay) fail_sysclay=$((prev + 1)) ;;
-            ldc)  fail_ldc=$((prev + 1)) ;;
-          esac
+          eval "fail_${z}=$((prev + 1))"
         fi
       done
 
       desired="enabled"
       bad=""
       for z in $ZONES; do
-        case "$z" in
-          sysclay) fc=$fail_sysclay ;;
-          ldc)  fc=$fail_ldc ;;
-        esac
+        eval "fc=\$fail_${z}"
         if [ "$fc" -ge "$DEBOUNCE" ]; then
           desired="disabled"
           bad="${bad} ${z}(${fc}x)"
@@ -176,6 +173,29 @@ data:
       sleep "$INTERVAL"
     done
 ---
+# Node reads: a zone without Ready nodes is skipped.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: apt-cache-watchdog-nodes
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: apt-cache-watchdog-nodes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: apt-cache-watchdog-nodes
+subjects:
+  - kind: ServiceAccount
+    name: apt-cache-watchdog
+    namespace: arc-runners
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -196,8 +216,8 @@ spec:
       labels:
         app: apt-cache-watchdog
       annotations:
-        # jednorazowy rollout po zmianie ZONES na "sysclay ldc" (2026-11-25)
-        majowka.me/script-rev: "zones-sysclay-ldc"
+        # rollout po zmianie ZONES (2026-12-10: + kra, strefy bez gotowych węzłów pomijane)
+        majowka.me/script-rev: "zones-sysclay-ldc-kra"
     spec:
       serviceAccountName: apt-cache-watchdog
       securityContext:
