@@ -69,6 +69,8 @@ metadata:
   namespace: arc-runners
 spec:
   type: ClusterIP
+  # Fixed: containerd on the LDC nodes cannot resolve cluster DNS (k3s registries.yaml uses this address).
+  clusterIP: 10.43.247.96
   selector:
     app: registry-cache-ldc
   ports:

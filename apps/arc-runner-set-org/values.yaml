@@ -117,6 +117,11 @@ template:
             # removes hosts.toml while the store does not answer.
             if [ "$POOL" = "kamil-poc" ]; then
               echo "http://registry-cache-ghcr-kra-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
+            elif [ "$ZONE" = "ldc" ]; then
+              # LDC and Sysclay: the same store pattern (apps/registry-cache, zone-{ldc,sysclay}-ghcr-blobs.yaml).
+              echo "http://registry-cache-ghcr-ldc-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
+            elif [ "$ZONE" = "sysclay" ]; then
+              echo "http://registry-cache-ghcr-sysclay-blobs.arc-runners.svc.cluster.local:5000" > /zone-info/ghcr-blobs
             fi
             cat > /docker-config/daemon.json <<EOF
             {

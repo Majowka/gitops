@@ -1,0 +1,205 @@
+---
+# Caching proxy for ghcr.io for containerd on the Sysclay k3s nodes (k3s registries.yaml, ans_inventory
+# k3s_containerd_registries, points at the fixed ClusterIP below). The proxy holds no credentials: the client's token is passed to ghcr.io, manifests
+# are never cached, and every blob request is first sent to ghcr.io. Only its redirect (= the client may read the blob)
+# leads to the cache, keyed by repository and digest. Job tokens travel to the proxy over in-cluster HTTP; nginx logs
+# only whether a token was present. emptyDir: the cache is lost with the pod.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-cache-ghcr-sysclay
+  namespace: arc-runners
+data:
+  metrics.sh: |
+    # Totals since pod start, rebuilt from the access log every 30 s. Blob lines carry cache=HIT|MISS.
+    while true; do
+      size=$(du -sk /cache 2>/dev/null | cut -f1)
+      awk -v size="${size:-0}" '
+        index($3, "/v2/") == 1 {
+          split("", f); for (i = 4; i <= NF; i++) { split($i, kv, "="); f[kv[1]] = kv[2] }
+          req++
+          if (f["status"] >= 500) e5++
+          if (f["status"] == 403) e403++
+          if (f["cache"] == "HIT") { hit++; hb += f["bytes"] }
+          else if (f["cache"] == "MISS" || f["cache"] == "EXPIRED") { miss++; mb += f["bytes"] }
+        }
+        END {
+          q = sprintf("%c", 34)
+          split("requests hit miss hit_bytes miss_bytes status_403 status_5xx cache_bytes", k, " ")
+          split(req+0 " " hit+0 " " miss+0 " " sprintf("%.0f", hb) " " sprintf("%.0f", mb) " " e403+0 " " e5+0 " " sprintf("%.0f", size*1024), v, " ")
+          out = "{"
+          for (i = 1; i <= 8; i++) out = out (i > 1 ? "," : "") q k[i] q ":" v[i]
+          print out "}"
+        }
+      ' /logs/access.log > /logs/metrics.tmp 2>/dev/null && mv /logs/metrics.tmp /logs/metrics.json
+      sleep 30
+    done
+  nginx.conf: |
+    worker_processes 2;
+    # crit: lower levels print upstream URLs, which carry signed download query strings
+    error_log /dev/stderr crit;
+    events {}
+    http {
+      map $http_authorization $has_auth { "" no; default yes; }
+      log_format cache '$time_iso8601 $request_method $uri status=$status auth=$has_auth cache=$upstream_cache_status bytes=$body_bytes_sent';
+      access_log /dev/stdout cache;
+      access_log /logs/access.log cache;
+      proxy_cache_path /cache keys_zone=blobs:20m max_size=12g inactive=14d use_temp_path=off;
+      resolver 10.43.0.10 ipv6=off valid=60s;
+
+      # counters for Zabbix (written by the metrics container)
+      server {
+        listen 8080;
+        access_log off;
+        default_type application/json;
+        location = /metrics.json { alias /logs/metrics.json; }
+      }
+
+      server {
+        listen 5000;
+        proxy_ssl_server_name on;
+        proxy_buffer_size 32k;
+        proxy_buffers 8 32k;
+        proxy_read_timeout 300s;
+        set $ghcr ghcr.io;
+
+        # pull only: push goes straight to ghcr.io (hosts.toml capabilities)
+        if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+
+        location = /healthz { access_log off; return 200; }
+
+        location ~ ^/v2/(?<repo>.+)/blobs/(?<digest>sha256:[a-f0-9]+)$ {
+          proxy_pass https://$ghcr;
+          proxy_set_header Host ghcr.io;
+          proxy_intercept_errors on;
+          error_page 302 307 = @blob;
+        }
+        location @blob {
+          set $target $upstream_http_location;
+          proxy_pass $target;
+          proxy_set_header Authorization "";
+          proxy_set_header Host $proxy_host;
+          proxy_cache blobs;
+          proxy_cache_key "$repo@$digest";
+          proxy_cache_valid 200 14d;
+          proxy_cache_lock on;
+          proxy_cache_lock_timeout 300s;
+          proxy_cache_lock_age 300s;
+          proxy_ignore_headers Cache-Control Expires Set-Cookie;
+        }
+        location / {
+          proxy_pass https://$ghcr;
+          proxy_set_header Host ghcr.io;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-cache-ghcr-sysclay
+  namespace: arc-runners
+  labels:
+    app: registry-cache-ghcr-sysclay
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: registry-cache-ghcr-sysclay
+  template:
+    metadata:
+      labels:
+        app: registry-cache-ghcr-sysclay
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/zone
+                    operator: In
+                    values: ["sysclay"]
+      automountServiceAccountToken: false
+      containers:
+        - name: nginx
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          ports:
+            - {containerPort: 5000, name: registry}
+            - {containerPort: 8080, name: metrics}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 5000}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 5Gi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: cache, mountPath: /cache}
+            - {name: logs, mountPath: /logs}
+        - name: metrics
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          command: ["/bin/sh", "/scripts/metrics.sh"]
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /scripts/metrics.sh, subPath: metrics.sh}
+            - {name: cache, mountPath: /cache, readOnly: true}
+            - {name: logs, mountPath: /logs}
+      volumes:
+        - name: logs
+          emptyDir:
+            sizeLimit: 200Mi
+        - name: config
+          configMap:
+            name: registry-cache-ghcr-sysclay
+        - name: cache
+          emptyDir:
+            sizeLimit: 15Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-cache-ghcr-sysclay
+  namespace: arc-runners
+spec:
+  type: ClusterIP
+  # Fixed: containerd on the Sysclay nodes cannot resolve cluster DNS, so registries.yaml uses this address.
+  clusterIP: 10.43.92.100
+  selector:
+    app: registry-cache-ghcr-sysclay
+  ports:
+    - {name: registry, port: 5000, targetPort: 5000}
+    - {name: metrics, port: 8080, targetPort: 8080}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: registry-cache-ghcr-sysclay
+  namespace: arc-runners
+spec:
+  podSelector:
+    matchLabels:
+      app: registry-cache-ghcr-sysclay
+  policyTypes: [Ingress]
+  ingress:
+    # Runners and node containerd (a node reaching a pod on another node arrives from the pod CIDR). The proxy holds
+    # no credentials: a blob is served only after ghcr.io accepted the caller's own token.
+    - from:
+        - ipBlock:
+            cidr: 10.42.0.0/16
+      ports:
+        - {port: 5000}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app: zproxy-k3s
+      ports:
+        - {port: 8080}
