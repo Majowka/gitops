@@ -57,7 +57,10 @@ template:
       # one node share it, like a GitHub-hosted image's /opt/hostedtoolcache. This init removes what an
       # interrupted install left (version dir without its <arch>.complete marker, older than 60 min), keeps the
       # cache under 4 GiB (oldest installs first) and gives files a container: job wrote as root back to the
-      # runner user. Local disk only: no network dependency, nothing to fail open.
+      # runner user. A version installed in the last 2 h or with a file read in the last 24 h is never removed:
+      # a job in another pod on the node may be using it. Reads are seen through atime; the nodes mount with
+      # relatime, which updates atime on a read once it is a day old, so any read in the last 24 h leaves an
+      # atime newer than 24 h. Local disk only: no network dependency, nothing to fail open.
       - name: init-toolcache
         image: ghcr.io/majowka/arc-runner:latest
         securityContext:
@@ -74,11 +77,17 @@ template:
               echo "toolcache: niepelna instalacja, usuwam ${m#$D/}"
               rm -rf "$m"
             done
-            if [ "$(du -sk "$D" | cut -f1)" -gt 4194304 ]; then
+            LIMIT_MB=${TOOLCACHE_LIMIT_MB:-4096}
+            TARGET_MB=${TOOLCACHE_TARGET_MB:-3072}
+            if [ "$(du -sm "$D" | cut -f1)" -gt "$LIMIT_MB" ]; then
               for m in $(ls -tr "$D"/*/*/*.complete 2>/dev/null); do
-                [ "$(du -sk "$D" | cut -f1)" -le 3145728 ] && break
+                [ "$(du -sm "$D" | cut -f1)" -le "$TARGET_MB" ] && break
                 a="${m%.complete}"
-                echo "toolcache: ponad 4 GiB, usuwam ${a#$D/}"
+                if [ -n "$(find "$m" -mmin -120)" ] || [ -n "$(find "$a" -type f -amin -1440 | head -n1)" ]; then
+                  echo "toolcache: ponad ${LIMIT_MB} MB, ${a#$D/} uzywana w ostatnich 24 h, zostaje"
+                  continue
+                fi
+                echo "toolcache: ponad ${LIMIT_MB} MB, usuwam ${a#$D/}"
                 rm -f "$m"
                 rm -rf "$a"
               done
