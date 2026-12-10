@@ -57,7 +57,8 @@ template:
       # one node share it, like a GitHub-hosted image's /opt/hostedtoolcache. This init removes what an
       # interrupted install left (version dir without its <arch>.complete marker, older than 180 min), keeps the
       # cache under 4 GiB (oldest installs first, not those in use) and gives files a container: job wrote as root back to the
-      # runner user. Local disk only: no network dependency, nothing to fail open.
+      # runner user. It also unpacks the versions the node lacks from the zone's tool cache (cache-pack
+      # toolcache-<zone>, read only, filled from the official releases), so a new node starts warm.
       # Eviction skips what other pods on the node may be running: installs whose .complete marker is younger than
       # 2 h and installs with any file read in the last 24 h (atime; the nodes mount with relatime, which updates
       # atime on a read once it is a day old, so a read in the last 24 h always leaves an atime newer than 24 h).
@@ -70,6 +71,11 @@ template:
         image: ghcr.io/majowka/arc-runner:latest
         securityContext:
           runAsUser: 0
+        env:
+          - name: NODE_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
         command:
           - /bin/sh
           - -c
@@ -96,6 +102,36 @@ template:
                 rm -f "$m"
                 rm -rf "$a"
               done
+            fi
+            # Zone tool cache (cache-pack toolcache-<zone>): unpack the versions this node lacks, so a new node is warm
+            # without GitHub. Only reads; at most 5 min, then the job downloads what is missing as before (fail-open).
+            # Zone as in configure-registry-mirrors: KRA Karpenter pool = kra, else the node's zone label.
+            SA=/var/run/secrets/kubernetes.io/serviceaccount
+            ZONE=${TOOLCACHE_ZONE:-}
+            [ -n "$ZONE" ] || ZONE=$(curl -sf -m 5 --cacert $SA/ca.crt -H "Authorization: Bearer $(cat $SA/token)" \
+              "https://kubernetes.default.svc/api/v1/nodes/$NODE_NAME" 2>/dev/null \
+              | jq -r 'if .metadata.labels["karpenter.sh/nodepool"] == "kamil-poc" then "kra" else (.metadata.labels["topology.kubernetes.io/zone"] // "") end')
+            SRV="http://toolcache-${ZONE}.arc-runners.svc.cluster.local:8080/tools"
+            # retries: the network policy of a new pod may take a few seconds to admit it (index fetch failed on the
+            # first try in the E2E test while the runner container reached the server a minute later)
+            if [ -n "$ZONE" ] && curl -sf -m 5 --retry 5 --retry-delay 3 --retry-all-errors -o /tmp/toolcache-index "$SRV/index.txt"; then
+              export D SRV
+              timeout 300 flock "$D/.seed.lock" sh -c '
+                while read -r t v s; do
+                  [ -f "$D/$t/$v/x64.complete" ] && continue
+                  f="$D/.seed.tgz"
+                  if curl -sf -m 280 -o "$f" "$SRV/$t/$v/x64.tar.gz" && [ "$(sha256sum < "$f" | cut -d" " -f1)" = "$s" ]; then
+                    rm -rf "$D/$t/$v/x64" && mkdir -p "$D/$t/$v" \
+                      && tar -xzf "$f" -C "$D/$t/$v" x64 && touch "$D/$t/$v/x64.complete" \
+                      && echo "toolcache: $t $v ze strefy"
+                  else
+                    echo "toolcache: $t $v nie pobrane ze strefy"
+                  fi
+                  rm -f "$f"
+                done < /tmp/toolcache-index
+              ' || echo "toolcache: pobieranie ze strefy przerwane (limit 5 min)"
+            else
+              echo "toolcache: brak serwera strefy ${ZONE:-?}, tylko cache wezla"
             fi
             find "$D" \( ! -user 1001 -o ! -group 1001 \) -exec chown -h 1001:1001 {} +
             chown 1001:1001 "$D"

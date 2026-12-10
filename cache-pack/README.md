@@ -15,6 +15,7 @@ across the VPN to another DC. When the local cache does not answer, the client g
 | ghcr_blobs | ghcr.io layers, filled by the runners | runner dockerd (`certs.d/ghcr.io/hosts.toml`, pull only) and buildkit (`buildkitd.toml` mirror) | `apps/registry-cache/manifests/zone-<z>-ghcr-blobs.yaml` |
 | apt | Ubuntu/Debian mirrors | runner pods (/etc/hosts), CoreDNS rewrite | `apps/apt-cache/manifests/zone-<z>.yaml` |
 | actions_cache | GitHub Actions cache (actions/cache, setup-* `cache:`) | patched runner (Majowka/arc-runner `run-with-cache.sh`), only while `/health` answers | `apps/registry-cache/manifests/zone-<z>-actions-cache.yaml` |
+| toolcache | actions/python-versions, node-versions, go.dev (versions in `cache-pack/toolcache/want.json`, sha256 checked) | runner init `init-toolcache` unpacks what the node's tool cache lacks (read only) | `apps/registry-cache/manifests/zone-<z>-toolcache.yaml` |
 
 Plus, outside this repository: node mirrors in ans_inventory `group_vars/all/cache_pack.yml` (same ClusterIPs) and
 the zone label from the zone-labeler (ans_playbooks `roles/arc_setup/tasks/registry_cache_topology.yml`).
@@ -39,4 +40,4 @@ the zone label from the zone-labeler (ans_playbooks `roles/arc_setup/tasks/regis
 - Sysclay Docker Hub, gcr and MCR are the older base Deployments (`registry-cache*.yaml`, `legacy_hub_gcr_mcr`);
   its apt file still carries the `apt-cache-vrtx` alias.
 - Not cached yet: quay.io, registry.k8s.io, registry.access.redhat.com, cgr.dev, public.ecr.aws, pip, npm, Go
-  modules, GitHub release downloads.
+  modules, GitHub release downloads other than the setup-* tool versions in `toolcache/want.json`.
