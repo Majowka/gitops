@@ -7,7 +7,8 @@
 Generated per zone: apps/registry-cache{,-gcr,-mcr}/manifests/zone-<z>.yaml (Docker Hub, mirror.gcr.io, MCR),
 apps/registry-cache/manifests/zone-<z>-ghcr.yaml (ghcr.io proxy for containerd), zone-<z>-ghcr-blobs.yaml (ghcr.io
 layer store for the runners' dockerd and buildkit), apps/apt-cache/manifests/zone-<z>.yaml (apt),
-apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache). Also checks that the apt
+apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache), zone-<z>-pypi.yaml (PyPI, proxpi)
+and zone-<z>-npm.yaml (npm, Verdaccio). Also checks that the apt
 watchdog and the Karpenter cloud-init know every zone.
 """
 import ipaddress
@@ -29,6 +30,8 @@ COMPONENTS = {
     "ghcr_blobs": ("ghcr-blobs.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr-blobs.yaml", "ghcr_blobs"),
     "apt": ("apt.yaml", "apps/apt-cache/manifests/zone-{z}.yaml", "apt"),
     "actions_cache": ("actions-cache.yaml", "apps/registry-cache/manifests/zone-{z}-actions-cache.yaml", "actions_cache"),
+    "pypi": ("pypi.yaml", "apps/registry-cache/manifests/zone-{z}-pypi.yaml", "pypi"),
+    "npm": ("npm.yaml", "apps/registry-cache/manifests/zone-{z}-npm.yaml", "npm"),
 }
 SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")
 
@@ -106,6 +109,9 @@ def cross_checks(cfg):
         errors.append("arc-runner-set-org: buildkit has no ghcr.io mirror (zone layer store)")
     if 'registry-cache-ghcr-${ZONE}-blobs' not in runners:
         errors.append("arc-runner-set-org: ghcr blob store is not chosen by ${ZONE}")
+    if "ACTIONS_RUNNER_HOOK_JOB_STARTED" not in runners or 'pypi-cache-${ZONE}' not in runners \
+            or 'npm-cache-${ZONE}' not in runners:
+        errors.append("arc-runner-set-org: job-started hook for the zone's PyPI/npm caches missing")
     return errors
 
 

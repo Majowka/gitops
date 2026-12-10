@@ -13,7 +13,7 @@
 #   components  default all; legacy_hub_gcr_mcr: the zone's Docker Hub, gcr and MCR caches are the older base
 #               Deployments of apps/registry-cache* (Sysclay), only ghcr and apt are generated
 defaults:
-  sizes: {hub: 10Gi, gcr: 10Gi, mcr: 10Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 15Gi}
+  sizes: {hub: 10Gi, gcr: 10Gi, mcr: 10Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 15Gi, pypi: 8Gi, npm: 5Gi}
 
 zones:
   ldc:
@@ -35,4 +35,4 @@ zones:
     placement: {nodepool: kamil-poc}
     ips: {hub: 10.43.225.92, gcr: 10.43.171.17, mcr: 10.43.229.194, ghcr: 10.43.92.98}
     # Karpenter VMs: ~30 GB of ephemeral storage shared with the runners' Docker data.
-    sizes: {hub: 5Gi, gcr: 8Gi, mcr: 4Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 8Gi}
+    sizes: {hub: 5Gi, gcr: 8Gi, mcr: 4Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 8Gi, pypi: 4Gi, npm: 3Gi}
