@@ -153,6 +153,25 @@ template:
               http = true
               insecure = true
             EOF
+            # ghcr.io layers for buildkit (buildx, e.g. cache-from type=registry) from the zone's layer store, the same
+            # store dockerd uses. Only blobs by digest are served; manifests and missing blobs come from ghcr.io with
+            # the job's credentials, and an unreachable store is skipped. The dind container uploads what buildkit
+            # fetched (buildx state volumes).
+            GHCR_STORE=$(sed 's#^http://##' /zone-info/ghcr-blobs 2>/dev/null)
+            if [ -n "$GHCR_STORE" ]; then
+              cat >> /buildx-config/buildkitd.toml <<EOF
+
+            [registry."ghcr.io"]
+              mirrors = ["${GHCR_STORE}"]
+
+            [registry."${GHCR_STORE}"]
+              http = true
+              insecure = true
+            EOF
+            fi
+            # GitHub Actions cache of the zone (cache-pack, actions-cache-<zone>). Read by the runner image
+            # (Majowka/arc-runner run-with-cache.sh), which uses it only while /health answers.
+            echo "http://actions-cache-${ZONE}.arc-runners.svc.cluster.local:3000/" > /buildx-config/actions-cache-url
         volumeMounts:
           - name: docker-config
             mountPath: /docker-config
@@ -298,6 +317,20 @@ template:
                     # cooldown starts at the attempt, so failed PUTs (413, timeout) also wait 10 min
                     mkdir -p /tmp/blob-up; touch "$m"
                     curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && echo "ghcr-blobs: wyslany $d"
+                  done
+                  # buildkit (buildx docker-container builders) keeps its own content store in the builder's state
+                  # volume. Its blobs come from ghcr.io cache imports and from the job's own builds; the store's
+                  # prune keeps it within its limit.
+                  for f in /var/lib/docker/volumes/buildx_buildkit_*_state/_data/*/content/blobs/sha256/*; do
+                    [ -f "$f" ] || continue
+                    d="sha256:${f##*/}"
+                    curl -sf -m 5 -I -o /dev/null "$STORE/v2/shelf/blobs/$d" && continue
+                    m="/tmp/blob-up/${d#sha256:}"
+                    [ -n "$(find "$m" -mmin -10 2>/dev/null)" ] && continue
+                    loc=$(curl -sf -m 5 -X POST -D - -o /dev/null "$STORE/v2/shelf/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+                    [ -n "$loc" ] || break
+                    mkdir -p /tmp/blob-up; touch "$m"
+                    curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && echo "ghcr-blobs: wyslany (buildkit) $d"
                   done
                 done
               ) &
