@@ -49,6 +49,46 @@ template:
           matchLabels:
             app.kubernetes.io/part-of: gha-runner-scale-set
     terminationGracePeriodSeconds: 60
+    initContainers:
+      # Tool cache of actions/setup-python, setup-node, setup-go (RUNNER_TOOL_CACHE, default _work/_tool) kept on
+      # the node (hostPath) instead of the pod's emptyDir: a Python/Node/Go version is downloaded from GitHub
+      # release assets once per node, not once per job (~0.8 GB per mesh-manager CI run before). The path stays the
+      # runner's default, so container: jobs get it as /__t as before (dind mounts the same volume). Runner pods on
+      # one node share it, like a GitHub-hosted image's /opt/hostedtoolcache. This init removes what an
+      # interrupted install left (version dir without its <arch>.complete marker, older than 60 min), keeps the
+      # cache under 4 GiB (oldest installs first) and gives files a container: job wrote as root back to the
+      # runner user. Local disk only: no network dependency, nothing to fail open.
+      - name: init-toolcache
+        image: ghcr.io/majowka/arc-runner:latest
+        securityContext:
+          runAsUser: 0
+        command:
+          - /bin/sh
+          - -c
+          - |
+            D=/toolcache
+            for m in "$D"/*/*/*; do
+              [ -d "$m" ] || continue
+              [ -f "$m.complete" ] && continue
+              [ -n "$(find "$m" -maxdepth 0 -mmin +60)" ] || continue
+              echo "toolcache: niepelna instalacja, usuwam ${m#$D/}"
+              rm -rf "$m"
+            done
+            if [ "$(du -sk "$D" | cut -f1)" -gt 4194304 ]; then
+              for m in $(ls -tr "$D"/*/*/*.complete 2>/dev/null); do
+                [ "$(du -sk "$D" | cut -f1)" -le 3145728 ] && break
+                a="${m%.complete}"
+                echo "toolcache: ponad 4 GiB, usuwam ${a#$D/}"
+                rm -f "$m"
+                rm -rf "$a"
+              done
+            fi
+            find "$D" \( ! -user 1001 -o ! -group 1001 \) -exec chown -h 1001:1001 {} +
+            chown 1001:1001 "$D"
+            echo "toolcache: $(du -sh "$D" | cut -f1) w $D: $(cd "$D" && ls -d */*/*.complete 2>/dev/null | sed 's/\.complete$//' | tr '\n' ' ')"
+        volumeMounts:
+          - name: toolcache
+            mountPath: /toolcache
     containers:
       - name: runner
         image: ghcr.io/majowka/arc-runner:latest
@@ -66,6 +106,13 @@ template:
         volumeMounts:
           - name: work
             mountPath: /home/runner/_work
+          - name: toolcache
+            mountPath: /home/runner/_work/_tool
     volumes:
+      # See init-toolcache.
+      - name: toolcache
+        hostPath:
+          path: /var/lib/arc-runner-toolcache
+          type: DirectoryOrCreate
       - name: work
         emptyDir: {}
