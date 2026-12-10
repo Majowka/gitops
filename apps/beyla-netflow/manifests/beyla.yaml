@@ -35,9 +35,10 @@ roleRef:
 # pods after SNAT and the node itself (containerd pulls, kubelet, host apt, hostNetwork pods). The metric has no
 # interface label, so: uplink total = flows with dst = node address; pods = flows with a dst in the node's pod CIDR;
 # node's own traffic = the difference. tailscale0 is not captured, but the encrypted Tailscale packets (UDP 41641) do cross the uplink and must
-# be left out when counting internet traffic. A flow is one direction
-# (src -> dst), so bytes with an external src are downloads. Address labels are kept for the trial; this is
-# one node and a local scrape only.
+# be left out when counting internet traffic (peers: the other DCs' public addresses). A flow is one
+# direction (src -> dst), so bytes with an external src are downloads. Address labels are kept for the trial:
+# the metrics are scraped by hand per node and not sent anywhere. Every node gets the same interface list;
+# Beyla only attaches to the interfaces a node has (checked in the pod logs on one LDC and one Sysclay node).
 apiVersion: v1
 kind: ConfigMap
 metadata:
