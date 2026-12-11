@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=be499d9338d01f14b6bc08ae309aae6366156285
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=be499d9338d01f14b6bc08ae309aae6366156285
+  - https://github.com/Majowka/ai-software-factory//agents?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=be499d9338d01f14b6bc08ae309aae6366156285
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=be499d9338d01f14b6bc08ae309aae6366156285
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -274,6 +274,25 @@ patches:
         path: /data/telemetry.env
         value: |
           FACTORY_OTLP_ENDPOINT=http://otel-collector.ai-factory.svc:4318
+  # run-scorer (scorers-design-v2, S2): scores finished runs, DRY_RUN=true (prints, writes nothing). Reads the run log with the read-only key.
+  - target:
+      kind: CronJob
+      name: run-scorer
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: run-scorer
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: scorer
+                    env:
+                      - name: RUN_LOG_URL
+                        value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
   # Lesson candidates (MODE=candidates, #218): reads the run log (R2) like the daily and weekly jobs. Starts in DRY_RUN (default true).
   - target:
       kind: CronJob
