@@ -9,19 +9,19 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
+  - https://github.com/Majowka/ai-software-factory//agents?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=8f45cde54f90c8412893d9e46703ceca0f52ab97
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: be499d9338d01f14b6bc08ae309aae6366156285
+    newTag: 9232098508ff29f1d4e7cb17072cb2b1ada2228d
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
