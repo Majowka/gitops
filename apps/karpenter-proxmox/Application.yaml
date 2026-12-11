@@ -27,7 +27,7 @@ spec:
               operator: Equal
               value: karpenter
               effect: NoSchedule
-          logVerbosityLevel: info
+          logVerbosityLevel: debug
           # NodeRepair=true wylozyl kontroler (panic przy starcie, patrz PR): nie wlaczac bez poprawki providera
           resources:
             requests:
