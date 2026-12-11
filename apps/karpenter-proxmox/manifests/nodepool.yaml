@@ -9,8 +9,16 @@ spec:
     cpu: "120"
     memory: 640Gi
   disruption:
-    consolidationPolicy: WhenEmpty
-    consolidateAfter: 5m
+    # WhenEmpty nigdy nie przepakowuje: stale pody (runnery ARC, Deploymenty ai-factory)
+    # trzymaly 4 wezly przy 1-14% CPU requestow. Underutilized sciaga je na mniej wezlow.
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 10m
+    budgets:
+      # przepakowanie: max 1 wezel naraz (eviction podow bez PDB, np. runnerow ARC)
+      - nodes: "1"
+        reasons: ["Underutilized"]
+      - nodes: "10%"
+        reasons: ["Empty", "Drifted"]
   template:
     metadata:
       labels:
