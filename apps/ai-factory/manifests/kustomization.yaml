@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
+  - https://github.com/Majowka/ai-software-factory//agents?ref=de9067260adf07c713759b14685168cda45fc503
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=de9067260adf07c713759b14685168cda45fc503
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=de9067260adf07c713759b14685168cda45fc503
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=bd3128daa2dca01c6ee6adb70245667b98cdd2fd
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=de9067260adf07c713759b14685168cda45fc503
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -297,6 +297,9 @@ patches:
                       # llm-block-opencode-free Lease (no service account token, by design). Back to opencode-free,claude when it can.
                       - name: JUDGE_ENGINES
                         value: claude
+                      # Writes score objects to the bucket factory-scores (Secret factory-scores, created 2026-12-11 with Kamil's consent). Back to "true" = print only.
+                      - name: DRY_RUN
+                        value: "false"
   # Lesson candidates (MODE=candidates, #218): reads the run log (R2) like the daily and weekly jobs. Starts in DRY_RUN (default true).
   - target:
       kind: CronJob
