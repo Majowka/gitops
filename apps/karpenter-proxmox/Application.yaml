@@ -27,6 +27,7 @@ spec:
               operator: Equal
               value: karpenter
               effect: NoSchedule
+          # TODO: wrocic do info po diagnozie milczacego provisionera (2026-12-11), patrz PR #601
           logVerbosityLevel: debug
           # NodeRepair=true wylozyl kontroler (panic przy starcie, patrz PR): nie wlaczac bez poprawki providera
           resources:
