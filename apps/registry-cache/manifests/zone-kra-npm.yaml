@@ -65,7 +65,12 @@ spec:
         reloader.stakater.com/auto: "true"
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       dnsPolicy: None
@@ -107,7 +112,7 @@ spec:
             name: npm-cache-kra
         - name: storage
           emptyDir:
-            sizeLimit: 3Gi
+            sizeLimit: 1536Mi
 ---
 apiVersion: v1
 kind: Service

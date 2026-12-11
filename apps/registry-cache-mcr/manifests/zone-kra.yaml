@@ -21,7 +21,12 @@ spec:
         app: registry-cache-mcr-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       containers:
         - name: registry

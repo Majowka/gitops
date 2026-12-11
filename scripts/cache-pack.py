@@ -43,6 +43,17 @@ SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")
 
 def placement(z, spec):
     p = spec["placement"]
+    if "node_label" in p:
+        # a dedicated, permanent cache node (not Karpenter): label key=value selects it, the taint keeps runners off
+        key, _, val = p["node_label"].partition("=")
+        return (
+            f"      nodeSelector:\n        {key}: {val}\n"
+            "      tolerations:\n"
+            "        - key: dedicated\n"
+            "          operator: Equal\n"
+            "          value: cache\n"
+            "          effect: NoSchedule\n"
+        )
     if "nodepool" in p:
         return f"      nodeSelector:\n        karpenter.sh/nodepool: {p['nodepool']}\n"
     return (

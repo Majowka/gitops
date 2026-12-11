@@ -29,7 +29,12 @@ spec:
         app: toolcache-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       containers:
@@ -79,7 +84,7 @@ spec:
       volumes:
         - name: data
           emptyDir:
-            sizeLimit: 4Gi
+            sizeLimit: 1536Mi
         # installs before they are packed (one version at a time)
         - name: staging
           emptyDir:

@@ -26,7 +26,12 @@ spec:
         app: actions-cache-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
@@ -42,7 +47,7 @@ spec:
             - {name: PORT, value: "3000"}
             - {name: STORAGE_FILESYSTEM_PATH, value: /data/storage}
             - {name: DB_SQLITE_PATH, value: /data/sqlite.db}
-            - {name: CACHE_MAX_SIZE_BYTES, value: "6871947673"}
+            - {name: CACHE_MAX_SIZE_BYTES, value: "1717986918"}
             - {name: CACHE_CLEANUP_OLDER_THAN_DAYS, value: "14"}
           ports:
             - {containerPort: 3000, name: http}
@@ -65,7 +70,7 @@ spec:
       volumes:
         - name: data
           emptyDir:
-            sizeLimit: 8Gi
+            sizeLimit: 2Gi
 ---
 apiVersion: v1
 kind: Service

@@ -26,7 +26,12 @@ spec:
         app: pypi-cache-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       # Upstream through public resolvers, like the other caches (no CoreDNS rewrites).
@@ -47,7 +52,7 @@ spec:
           args: ["--bind", "0.0.0.0:5000", "--no-control-socket", "--workers", "1", "--threads", "16", "--timeout", "300"]
           env:
             - {name: PROXPI_CACHE_DIR, value: /cache}
-            - {name: PROXPI_CACHE_SIZE, value: "3435973836"}
+            - {name: PROXPI_CACHE_SIZE, value: "858993459"}
             - {name: PROXPI_INDEX_TTL, value: "1800"}
             - {name: PROXPI_DOWNLOAD_TIMEOUT, value: "10"}
             - {name: PROXPI_CONNECT_TIMEOUT, value: "5"}
@@ -76,7 +81,7 @@ spec:
       volumes:
         - name: cache
           emptyDir:
-            sizeLimit: 4Gi
+            sizeLimit: 1Gi
         - name: tmp
           emptyDir:
             sizeLimit: 2Gi

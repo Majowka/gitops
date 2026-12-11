@@ -34,7 +34,12 @@ spec:
           - name: ndots
             value: "1"
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       containers:
         - name: nginx
           image: nginx:1.31-alpine
@@ -74,7 +79,7 @@ spec:
             name: apt-cache-config
         - name: cache
           emptyDir:
-            sizeLimit: 3Gi
+            sizeLimit: 1536Mi
 ---
 apiVersion: v1
 kind: Service
