@@ -95,7 +95,12 @@ spec:
         app: registry-cache-ghcr-kra-blobs
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
@@ -152,7 +157,7 @@ spec:
             name: registry-cache-ghcr-kra-blobs
         - name: data
           emptyDir:
-            sizeLimit: 12Gi
+            sizeLimit: 3Gi
         - name: tmp
           emptyDir:
             sizeLimit: 100Mi

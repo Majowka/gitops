@@ -118,7 +118,12 @@ spec:
         app: registry-cache-ghcr-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       containers:
         - name: nginx
@@ -155,7 +160,7 @@ spec:
             name: registry-cache-ghcr-kra
         - name: cache
           emptyDir:
-            sizeLimit: 15Gi
+            sizeLimit: 3Gi
 ---
 apiVersion: v1
 kind: Service
