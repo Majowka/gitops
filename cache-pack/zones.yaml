@@ -13,18 +13,18 @@
 #   components  default all; legacy_hub_gcr_mcr: the zone's Docker Hub, gcr and MCR caches are the older base
 #               Deployments of apps/registry-cache* (Sysclay), only ghcr and apt are generated
 defaults:
-  sizes: {hub: 10Gi, gcr: 10Gi, mcr: 10Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 15Gi, pypi: 8Gi, npm: 5Gi, toolcache: 4Gi}
+  sizes: {hub: 10Gi, gcr: 10Gi, mcr: 10Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 15Gi, pypi: 8Gi, npm: 5Gi, toolcache: 4Gi, ecr: 8Gi}
 
 zones:
   ldc:
     title: LDC
     placement: {zone: ldc}
-    ips: {hub: 10.43.247.96, gcr: 10.43.96.196, mcr: 10.43.181.104, ghcr: 10.43.92.99}
+    ips: {hub: 10.43.247.96, gcr: 10.43.96.196, mcr: 10.43.181.104, ghcr: 10.43.92.99, ecr: 10.43.92.101}
 
   sysclay:
     title: Sysclay
     placement: {zone: sysclay}
-    ips: {hub: 10.43.251.79, gcr: 10.43.44.104, mcr: 10.43.2.151, ghcr: 10.43.92.100}
+    ips: {hub: 10.43.251.79, gcr: 10.43.44.104, mcr: 10.43.2.151, ghcr: 10.43.92.100, ecr: 10.43.92.102}
     legacy_hub_gcr_mcr: true
     # apt: apps/apt-cache/manifests/zone-sysclay.yaml still carries the legacy apt-cache-vrtx alias; generated once
     # no node is labelled zone=vrtx (kamil-karpenter-host still is).
@@ -33,6 +33,6 @@ zones:
   kra:
     title: KRA
     placement: {nodepool: kamil-poc}
-    ips: {hub: 10.43.225.92, gcr: 10.43.171.17, mcr: 10.43.229.194, ghcr: 10.43.92.98}
+    ips: {hub: 10.43.225.92, gcr: 10.43.171.17, mcr: 10.43.229.194, ghcr: 10.43.92.98, ecr: 10.43.92.103}
     # Karpenter VMs: ~30 GB of ephemeral storage shared with the runners' Docker data.
-    sizes: {hub: 5Gi, gcr: 8Gi, mcr: 4Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 8Gi, pypi: 4Gi, npm: 3Gi, toolcache: 4Gi}
+    sizes: {hub: 5Gi, gcr: 8Gi, mcr: 4Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 8Gi, pypi: 4Gi, npm: 3Gi, toolcache: 4Gi, ecr: 4Gi}

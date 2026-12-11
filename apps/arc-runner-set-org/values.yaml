@@ -254,6 +254,14 @@ template:
             [registry."registry-cache-mcr-${ZONE}.arc-runners.svc.cluster.local:5000"]
               http = true
               insecure = true
+
+            # public.ecr.aws (cache-pack, zone-<zone>-ecr.yaml). buildkit skips a mirror that does not answer.
+            [registry."public.ecr.aws"]
+              mirrors = ["registry-cache-ecr-${ZONE}.arc-runners.svc.cluster.local:5000"]
+
+            [registry."registry-cache-ecr-${ZONE}.arc-runners.svc.cluster.local:5000"]
+              http = true
+              insecure = true
             EOF
             # ghcr.io layers for buildkit (buildx, e.g. cache-from type=registry) from the zone's layer store, the same
             # store dockerd uses. Only blobs by digest are served; manifests and missing blobs come from ghcr.io with
@@ -407,6 +415,21 @@ template:
                 ) &
                 ;;
             esac
+            # public.ecr.aws: ten sam wzorzec co gcr (hosts.toml z fallbackiem na public.ecr.aws, tylko gdy cache
+            # odpowiada). Cache strefy: zone-<zone>-ecr.yaml z cache-pack.
+            (
+              ECR_CACHE="registry-cache-ecr-${ZONE}.arc-runners.svc.cluster.local:5000"
+              HOSTS=/etc/docker/certs.d/public.ecr.aws
+              while true; do
+                if wget -q -T 2 -O /dev/null "http://${ECR_CACHE}/v2/" 2>/dev/null; then
+                  mkdir -p "$HOSTS"
+                  printf 'server = "https://public.ecr.aws"\n[host."http://%s"]\n  capabilities = ["pull", "resolve"]\n' "$ECR_CACHE" > "$HOSTS/hosts.toml.tmp" && mv "$HOSTS/hosts.toml.tmp" "$HOSTS/hosts.toml"
+                else
+                  rm -f "$HOSTS/hosts.toml"
+                fi
+                sleep 5
+              done
+            ) &
             MCR_CACHE_HOST="registry-cache-mcr-${ZONE}.arc-runners.svc.cluster.local"
             MCR_CACHE_IP=$(getent hosts "$MCR_CACHE_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
             if [ -n "$MCR_CACHE_IP" ] && wget -q --spider --timeout=2 "http://${MCR_CACHE_HOST}:5000/v2/" 2>/dev/null; then
