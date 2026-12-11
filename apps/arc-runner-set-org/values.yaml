@@ -112,12 +112,32 @@ template:
               echo "toolcache: niepelna instalacja, usuwam ${m#$D/}"
               rm -rf "$m"
             done
+            # Zone tool cache (cache-pack toolcache-<zone>): unpack the versions this node lacks, so a new node is warm
+            # without GitHub. Only reads; node lookup <= 20 s, index <= 60 s, unpacking <= 5 min, then the job downloads
+            # what is missing as before (fail-open). The index is fetched before the prune below, which keeps what it lists.
+            # Zone as in configure-registry-mirrors: KRA Karpenter pool = kra, else the node's zone label.
+            SA=/var/run/secrets/kubernetes.io/serviceaccount
+            ZONE=${TOOLCACHE_ZONE:-}
+            [ -n "$ZONE" ] || ZONE=$(curl -sf -m 5 --retry 2 --retry-max-time 20 --cacert $SA/ca.crt -H "Authorization: Bearer $(cat $SA/token)" \
+              "https://kubernetes.default.svc/api/v1/nodes/$NODE_NAME" 2>/dev/null \
+              | jq -r 'if .metadata.labels["karpenter.sh/nodepool"] == "kamil-poc" then "kra" else (.metadata.labels["topology.kubernetes.io/zone"] // "") end')
+            SRV="http://toolcache-${ZONE}.arc-runners.svc.cluster.local:8080/tools"
+            # retries: the network policy of a new pod may take a few seconds to admit it (index fetch failed on the
+            # first try in the E2E test while the runner container reached the server a minute later)
+            rm -f /tmp/toolcache-index
+            [ -n "$ZONE" ] && curl -sf -m 5 --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 60 \
+              -o /tmp/toolcache-index "$SRV/index.txt" || rm -f /tmp/toolcache-index
             LIMIT_MB=${TOOLCACHE_LIMIT_MB:-4096}
             TARGET_MB=${TOOLCACHE_TARGET_MB:-3072}
             if [ "$(du -sm "$D" | cut -f1)" -gt "$LIMIT_MB" ]; then
               for m in $(find "$D" -mindepth 3 -maxdepth 3 -name '*.complete' -mmin +120 -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-); do
                 [ "$(du -sm "$D" | cut -f1)" -le "$TARGET_MB" ] && break
                 a="${m%.complete}"
+                v="${a%/x64}"; v="${v#$D/}"
+                if [ -f /tmp/toolcache-index ] && awk -v t="${v%%/*}" -v v="${v#*/}" '$1 == t && $2 == v {f = 1} END {exit !f}' /tmp/toolcache-index; then
+                  echo "toolcache: ponad ${LIMIT_MB} MB, ${v} jest w cache strefy, zostaje"
+                  continue
+                fi
                 if [ -n "$(find "$a" -type f -amin -1440 | head -n1)" ]; then
                   echo "toolcache: ponad ${LIMIT_MB} MB, ${a#$D/} czytana w ostatnich 24 h, zostaje"
                   continue
@@ -127,18 +147,7 @@ template:
                 rm -rf "$a"
               done
             fi
-            # Zone tool cache (cache-pack toolcache-<zone>): unpack the versions this node lacks, so a new node is warm
-            # without GitHub. Only reads; at most 5 min, then the job downloads what is missing as before (fail-open).
-            # Zone as in configure-registry-mirrors: KRA Karpenter pool = kra, else the node's zone label.
-            SA=/var/run/secrets/kubernetes.io/serviceaccount
-            ZONE=${TOOLCACHE_ZONE:-}
-            [ -n "$ZONE" ] || ZONE=$(curl -sf -m 5 --cacert $SA/ca.crt -H "Authorization: Bearer $(cat $SA/token)" \
-              "https://kubernetes.default.svc/api/v1/nodes/$NODE_NAME" 2>/dev/null \
-              | jq -r 'if .metadata.labels["karpenter.sh/nodepool"] == "kamil-poc" then "kra" else (.metadata.labels["topology.kubernetes.io/zone"] // "") end')
-            SRV="http://toolcache-${ZONE}.arc-runners.svc.cluster.local:8080/tools"
-            # retries: the network policy of a new pod may take a few seconds to admit it (index fetch failed on the
-            # first try in the E2E test while the runner container reached the server a minute later)
-            if [ -n "$ZONE" ] && curl -sf -m 5 --retry 5 --retry-delay 3 --retry-all-errors -o /tmp/toolcache-index "$SRV/index.txt"; then
+            if [ -s /tmp/toolcache-index ]; then
               export D SRV
               timeout 300 flock "$D/.seed.lock" sh -c '
                 while read -r t v s; do
