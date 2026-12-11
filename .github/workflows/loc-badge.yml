@@ -31,6 +31,12 @@ on:
     - cron: '17 4 * * 1'
   workflow_dispatch:
 
+# Permissions ceiling for repos with default_workflow_permissions: read.
+# Reusable workflow job-level permissions cannot exceed the caller's ceiling;
+# loc-badge-reusable.yml requests contents: write to commit the SVGs.
+permissions:
+  contents: write
+
 jobs:
   badges:
     uses: Majowka/.github/.github/workflows/loc-badge-reusable.yml@88fceecc455c85ad5fb07881046fcf27e0585b8d
