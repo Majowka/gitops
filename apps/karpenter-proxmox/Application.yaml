@@ -29,6 +29,11 @@ spec:
               effect: NoSchedule
           # TODO: wrocic do info po diagnozie milczacego provisionera (2026-12-11), patrz PR #601
           logVerbosityLevel: debug
+          settings:
+            # Respect (domyslne): pody z preferencja karpenter.sh/nodepool DoesNotExist (runnery ARC, apps/arc-runner-set-org) sa
+            # IGNOROWANE przez provisioner ("configured to not run on a Karpenter provisioned node"), wiec Karpenter nigdy nie
+            # dokladal wezlow dla runnerow. Ignore = preferencje nie blokuja provisioningu; kube-scheduler dalej preferuje stale wezly.
+            preferencePolicy: Ignore
           # NodeRepair=true wylozyl kontroler (panic przy starcie, patrz PR): nie wlaczac bez poprawki providera
           resources:
             requests:
