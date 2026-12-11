@@ -50,8 +50,12 @@ template:
           - weight: 100
             preference:
               matchExpressions:
-                - key: karpenter.sh/nodepool
-                  operator: DoesNotExist
+                # Nie uzywac karpenter.sh/nodepool DoesNotExist: provisioner Karpentera odrzuca takie pody
+                # ("configured to not run on a Karpenter provisioned node") i nie dokłada dla nich wezlow.
+                # Wezly Karpentera maja zone=kra, stale ldc/sysclay/vrtx.
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values: ["ldc", "sysclay"]
           # LDC disks are the fastest measured (~6.9 MB/s sync).
           - weight: 50
             preference:
