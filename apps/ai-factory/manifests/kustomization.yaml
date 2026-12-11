@@ -293,6 +293,10 @@ patches:
                     env:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
+                      # Haiku only (2026-12-11): the free Zen quota belongs to implement/fix, and the scorer can neither read nor set the shared
+                      # llm-block-opencode-free Lease (no service account token, by design). Back to opencode-free,claude when it can.
+                      - name: JUDGE_ENGINES
+                        value: claude
   # Lesson candidates (MODE=candidates, #218): reads the run log (R2) like the daily and weekly jobs. Starts in DRY_RUN (default true).
   - target:
       kind: CronJob
