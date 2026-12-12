@@ -80,7 +80,7 @@ spec:
         fsGroup: 65533
       containers:
         - name: verdaccio
-          image: verdaccio/verdaccio:6.11.4@sha256:12aa308710fae79576f9901bdcf5caf06dcb2abee52f6d6a25c2ee98fff32614
+          image: verdaccio/verdaccio:7.2.0@sha256:246ec50392b5c89f78fd1b8670d047d264ee1ea392963b1b970309e57ece8b5a
           env:
             - {name: VERDACCIO_PORT, value: "4873"}
           ports:
