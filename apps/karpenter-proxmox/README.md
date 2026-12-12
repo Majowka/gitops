@@ -1,7 +1,7 @@
 # karpenter-proxmox (PoC)
 
 Autoskalowanie workerów k3s przez Karpenter + provider Proxmox (`sergelogvinov/karpenter-provider-proxmox`,
-chart 0.7.1, app v0.17.0). Testowy klaster PVE `KRA-PROXMOXC-03` (region `kra`), sieć EVPN/VXLAN `kamilpoc`
+chart 0.7.2, app v0.17.0). Testowy klaster PVE `KRA-PROXMOXC-03` (region `kra`), sieć EVPN/VXLAN `kamilpoc`
 (VNI `100099`, `10.99.0.0/24`, MTU `1450`, DHCP `10.99.0.100-250` i masquerade na CHR `maj-kra01-rt01`).
 
 ## Założenia
@@ -9,7 +9,7 @@ chart 0.7.1, app v0.17.0). Testowy klaster PVE `KRA-PROXMOXC-03` (region `kra`),
 - Kontroler działa tylko na węźle `kamil-karpenter-host` (`dedicated=karpenter:NoSchedule`): tylko ten węzeł widzi API PVE.
 - Nowe węzły: Ubuntu noble, Tailscale (`tag:k3s-worker`) + k3s agent (`node-ip` z Tailscale, `flannel-iface=tailscale0`),
   `provider-id` ustawiony przez kubelet. Bez Proxmox CCM (mastery mają `disable-cloud-controller`).
-- NodePool `kamil-poc`: limit 120 vCPU / 640 GiB (ok. połowa testowego PVE), bez taintu (pody Pending, których nie da się umieścić na obecnych workerach, wywołają scale-up, w granicach limitu), konsolidacja `WhenEmpty` po 5 min.
+- NodePool `kamil-poc`: limit 25 węzłów, 120 vCPU / 640 GiB (ok. połowa testowego PVE), bez taintu (pody Pending, których nie da się umieścić na obecnych workerach, wywołają scale-up, w granicach limitów), konsolidacja `WhenEmpty` po 5 min. Provisioner zbiera pody do batcha przez maks. 30 s (`batchMaxDuration`, idle 5 s), żeby wygładzić skokowe tworzenie VM.
 
 ## Sekrety (poza repo, tworzone ręcznie z Infisical `infra-platform/prod`)
 
@@ -24,7 +24,7 @@ nowy NodeClaim -> VM na PVE -> węzeł Ready.
 
 ## Znane ryzyka PoC
 
-- Dyski VM leżą na współdzielonym storage `KRA-QNAP-01_HDD` (QNAP po FC, LVM na LUN 2 TiB, wspólny dla 6 węzłów, 20 GB na VM). `local-lvm` na PVE jest wyłączony i nie jest używany. Limit CPU (120 vCPU) nie jest wąskim gardłem; pojemność to ok. 1,9 TiB wolnego miejsca (ponad 90 VM po 20 GB).
+- Dyski VM leżą na współdzielonym storage `KRA-QNAP-01_HDD` (QNAP po FC, LVM na LUN 2 TiB, wspólny dla 6 węzłów, 20 GB na VM). `local-lvm` na PVE jest wyłączony i nie jest używany. Storage ma ok. 1,9 TiB wolnego miejsca, ale tworzenie VM może zwalniać na blokadach współdzielonego storage. Limit 25 węzłów / 120 vCPU jest twardą granicą puli; przy równoległym provisioningu Karpenter może ją chwilowo przekroczyć, a zmiana limitu nie usuwa już istniejących VM.
 
 - Instalatory Tailscale i k3s pobierane z internetu do pliku (sprawdzany shebang, bez `curl | sh`); k3s przypięty wersją, Tailscale bez pinu. Token k3s kasowany dopiero po udanej instalacji.
 

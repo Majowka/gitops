@@ -8,6 +8,7 @@ spec:
   limits:
     cpu: "120"
     memory: 640Gi
+    nodes: 25
   disruption:
     consolidationPolicy: WhenEmpty
     consolidateAfter: 5m
