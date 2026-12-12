@@ -76,7 +76,7 @@ spec:
       serviceAccountName: radar-ts
       containers:
         - name: tailscale
-          image: tailscale/tailscale:v1.106.4
+          image: tailscale/tailscale:v1.106.5
           env:
             - name: TS_HOSTNAME
               value: "radar"
