@@ -35,12 +35,20 @@ on:
 # Reusable workflow job-level permissions cannot exceed the caller's ceiling;
 # loc-badge-reusable.yml requests contents: write to commit the SVGs.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   badges:
-    uses: Majowka/.github/.github/workflows/loc-badge-reusable.yml@88fceecc455c85ad5fb07881046fcf27e0585b8d
+    # This public repository cannot call the private Majowka/.github workflow.
+    # Use the public upstream named above so GitHub can create a job for each run.
+    uses: marcusquinn/aidevops/.github/workflows/loc-badge-reusable.yml@main
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
     with:
+      # Keep helper code on the same ref as the reusable workflow.
+      aidevops_ref: main
       runner: builder-org-fast
     # GH#20976: `secrets: inherit` only works within the same GitHub account/org.
     # Cross-account consumers (every downstream user) must pass secrets explicitly.
