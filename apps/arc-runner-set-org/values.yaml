@@ -13,7 +13,7 @@ scaleSetLabels:
 # for a new pod to start (scheduling + image pull + registration), as today.
 # Source: Majowka/mesh-manager#5295 (epic), docs/ci/arc-resource-profiling.md.
 minRunners: 1
-maxRunners: 15
+maxRunners: 25
 containerMode: {}
 # Listener uses default ClusterFirst dnsPolicy so it resolves api.github.com
 # through CoreDNS like every other pod — the SERVFAIL search-domain trap that
