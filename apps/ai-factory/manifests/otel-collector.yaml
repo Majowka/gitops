@@ -14,7 +14,7 @@ metadata:
 data:
   config.yaml: |
     extensions:
-      basicauth/grafana:
+      basic_auth/grafana:
         client_auth:
           username: ${env:GRAFANA_OTLP_USER}
           password: ${env:GRAFANA_OTLP_TOKEN}
@@ -69,26 +69,26 @@ data:
       batch:
         timeout: 10s
     exporters:
-      otlphttp/grafana:
+      otlp_http/grafana:
         endpoint: ${env:GRAFANA_OTLP_URL}
         auth:
-          authenticator: basicauth/grafana
+          authenticator: basic_auth/grafana
     service:
-      extensions: [basicauth/grafana, health_check]
+      extensions: [basic_auth/grafana, health_check]
       pipelines:
         metrics:
           receivers: [otlp]
           processors: [memory_limiter, resource/redact, resource/metrics_series, attributes/redact, attributes/metrics_series, batch]
-          exporters: [otlphttp/grafana]
+          exporters: [otlp_http/grafana]
         logs:
           receivers: [otlp]
           processors: [memory_limiter, resource/redact, attributes/redact, batch]
-          exporters: [otlphttp/grafana]
+          exporters: [otlp_http/grafana]
         # Claude Code traces (beta, switched on in the agent with OTEL_TRACES_EXPORTER): spans carry the same attribute keys
         traces:
           receivers: [otlp]
           processors: [memory_limiter, resource/redact, attributes/redact, batch]
-          exporters: [otlphttp/grafana]
+          exporters: [otlp_http/grafana]
 ---
 apiVersion: apps/v1
 kind: Deployment
