@@ -9,19 +9,19 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=00f311f5f138b480e7973e8a43fbe33a40fb8930
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=00f311f5f138b480e7973e8a43fbe33a40fb8930
+  - https://github.com/Majowka/ai-software-factory//agents?ref=15356c4b4f78cca7baf52a7208de1ac7b949bcca
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=15356c4b4f78cca7baf52a7208de1ac7b949bcca
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=00f311f5f138b480e7973e8a43fbe33a40fb8930
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=15356c4b4f78cca7baf52a7208de1ac7b949bcca
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=00f311f5f138b480e7973e8a43fbe33a40fb8930
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=15356c4b4f78cca7baf52a7208de1ac7b949bcca
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: c3e2b2be3dddeabe1f275ad3a124d8a48533bb98
+    newTag: 15356c4b4f78cca7baf52a7208de1ac7b949bcca
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
@@ -155,6 +155,23 @@ patches:
           spec:
             containers:
               - name: status
+                env:
+                  - name: FACTORY_LOGS_URL
+                    value: https://majowka.grafana.net
+  # Scores section of the Daily Digest (asf#613): worst runs link their pod logs in Grafana Explore (reconcile container of run-dispatcher)
+  - target:
+      kind: Deployment
+      name: run-dispatcher
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: run-dispatcher
+      spec:
+        template:
+          spec:
+            containers:
+              - name: reconcile
                 env:
                   - name: FACTORY_LOGS_URL
                     value: https://majowka.grafana.net
