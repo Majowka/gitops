@@ -24,20 +24,10 @@ patches:
       name: tekton-pipelines-webhook
       namespace: tekton-pipelines
     patch: |-
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: tekton-pipelines-webhook
-        namespace: tekton-pipelines
-      spec:
-        template:
-          spec:
-            affinity:
-              nodeAffinity:
-                requiredDuringSchedulingIgnoredDuringExecution:
-                  nodeSelectorTerms:
-                    - matchExpressions:
-                        - key: pool
-                          operator: NotIn
-                          values:
-                            - kamil-poc
+      - op: add
+        path: /spec/template/spec/affinity/nodeAffinity/requiredDuringSchedulingIgnoredDuringExecution/nodeSelectorTerms/0/matchExpressions/-
+        value:
+          key: pool
+          operator: NotIn
+          values:
+            - kamil-poc
