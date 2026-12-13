@@ -118,11 +118,16 @@ spec:
         app: registry-cache-ghcr-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       containers:
         - name: nginx
-          image: nginx:1.31-alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           ports:
             - {containerPort: 5000, name: registry}
             - {containerPort: 8080, name: metrics}
@@ -137,7 +142,7 @@ spec:
             - {name: cache, mountPath: /cache}
             - {name: logs, mountPath: /logs}
         - name: metrics
-          image: nginx:1.31-alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           command: ["/bin/sh", "/scripts/metrics.sh"]
           resources:
             requests: {cpu: 5m, memory: 16Mi}
@@ -155,7 +160,7 @@ spec:
             name: registry-cache-ghcr-kra
         - name: cache
           emptyDir:
-            sizeLimit: 15Gi
+            sizeLimit: 3Gi
 ---
 apiVersion: v1
 kind: Service

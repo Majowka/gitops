@@ -10,7 +10,7 @@ spec:
     memory: 640Gi
     nodes: 25
   disruption:
-    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidationPolicy: WhenEmpty
     consolidateAfter: 5m
   template:
     metadata:
