@@ -18,3 +18,26 @@ patches:
       - op: replace
         path: /data/coschedule
         value: disabled
+  # Keep tekton-pipelines-webhook HPA replicas off Karpenter KRA nodes so they do not block node consolidation.
+  - target:
+      kind: Deployment
+      name: tekton-pipelines-webhook
+      namespace: tekton-pipelines
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: tekton-pipelines-webhook
+        namespace: tekton-pipelines
+      spec:
+        template:
+          spec:
+            affinity:
+              nodeAffinity:
+                requiredDuringSchedulingIgnoredDuringExecution:
+                  nodeSelectorTerms:
+                    - matchExpressions:
+                        - key: pool
+                          operator: NotIn
+                          values:
+                            - kamil-poc
