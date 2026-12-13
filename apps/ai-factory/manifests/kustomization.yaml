@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=759a58cb100edcd5893fcd2fef8a9c371332a530
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=759a58cb100edcd5893fcd2fef8a9c371332a530
+  - https://github.com/Majowka/ai-software-factory//agents?ref=f25bf5bdf4cec5300712e224b3f8f70802c47048
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=f25bf5bdf4cec5300712e224b3f8f70802c47048
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=759a58cb100edcd5893fcd2fef8a9c371332a530
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=f25bf5bdf4cec5300712e224b3f8f70802c47048
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=759a58cb100edcd5893fcd2fef8a9c371332a530
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=f25bf5bdf4cec5300712e224b3f8f70802c47048
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -155,6 +155,23 @@ patches:
           spec:
             containers:
               - name: status
+                env:
+                  - name: FACTORY_LOGS_URL
+                    value: https://majowka.grafana.net
+  # Scores section of the Daily Digest (asf#613): worst runs link their pod logs in Grafana Explore (reconcile container of run-dispatcher)
+  - target:
+      kind: Deployment
+      name: run-dispatcher
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: run-dispatcher
+      spec:
+        template:
+          spec:
+            containers:
+              - name: reconcile
                 env:
                   - name: FACTORY_LOGS_URL
                     value: https://majowka.grafana.net
