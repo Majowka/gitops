@@ -109,12 +109,12 @@ jobs:
       ai_reviewers: '["coderabbit", "gemini", "copilot", "github-actions"]'
     # Secrets are inherited automatically
 
-  # Keep issue-comment runs successful when the comment is not on a PR.
-  # GitHub marks a workflow as failed when every job is skipped, which created
-  # false CI failures for ordinary issue comments.
+  # Keep no-op issue and issue-comment runs successful. GitHub marks a workflow
+  # as failed when every job is skipped, including when auto-triage deliberately
+  # skips an already-labeled issue.
   no-applicable-automation:
     name: "ℹ️ No Applicable Automation"
-    if: github.event_name == 'issue_comment' && !github.event.issue.pull_request
+    if: github.event_name == 'issues' || (github.event_name == 'issue_comment' && !github.event.issue.pull_request)
     runs-on: ubuntu-latest
     steps:
       - name: Confirm no PR automation applies
