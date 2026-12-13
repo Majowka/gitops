@@ -22,7 +22,12 @@ spec:
         app: registry-cache-ecr-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       containers:
@@ -63,7 +68,7 @@ spec:
       volumes:
         - name: registry-data
           emptyDir:
-            sizeLimit: 4Gi
+            sizeLimit: 1Gi
 ---
 apiVersion: v1
 kind: Service

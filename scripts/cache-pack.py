@@ -45,6 +45,18 @@ def placement(z, spec):
     p = spec["placement"]
     if "nodepool" in p:
         return f"      nodeSelector:\n        karpenter.sh/nodepool: {p['nodepool']}\n"
+    if "nodeSelector" in p:
+        lines = ["      nodeSelector:"]
+        for k, v in p["nodeSelector"].items():
+            lines.append(f"        {k}: {v}")
+        if "tolerations" in p:
+            lines.append("      tolerations:")
+            for t in p["tolerations"]:
+                lines.append(f"        - key: {t['key']}")
+                for field in ("operator", "value", "effect"):
+                    if field in t:
+                        lines.append(f"          {field}: {t[field]}")
+        return "\n".join(lines) + "\n"
     return (
         "      affinity:\n"
         "        nodeAffinity:\n"

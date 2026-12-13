@@ -29,7 +29,12 @@ spec:
         app: toolcache-kra
     spec:
       nodeSelector:
-        karpenter.sh/nodepool: kamil-poc
+        cache: kra
+      tolerations:
+        - key: dedicated
+          operator: Equal
+          value: cache
+          effect: NoSchedule
       automountServiceAccountToken: false
       enableServiceLinks: false
       containers:
@@ -64,7 +69,7 @@ spec:
             - {name: staging, mountPath: /home/runner/_work/_tool}
             - {name: config, mountPath: /etc/toolcache, readOnly: true}
         - name: web
-          image: nginx:1.31-alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb
+          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           ports:
             - {containerPort: 8080, name: http}
           readinessProbe:
@@ -79,7 +84,7 @@ spec:
       volumes:
         - name: data
           emptyDir:
-            sizeLimit: 4Gi
+            sizeLimit: 1Gi
         # installs before they are packed (one version at a time)
         - name: staging
           emptyDir:
