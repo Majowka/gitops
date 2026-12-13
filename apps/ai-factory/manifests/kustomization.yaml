@@ -300,6 +300,9 @@ patches:
                       # Writes score objects to the bucket factory-scores (Secret factory-scores, created 2026-12-11 with Kamil's consent). Back to "true" = print only.
                       - name: DRY_RUN
                         value: "false"
+                      # 96 h window (was 36 h): after the Claude weekly limit of 2026-12-12 the judge was down for ~24 h and runs dropped out of the window unscored
+                      - name: WINDOW_HOURS
+                        value: "96"
   # Lesson candidates (MODE=candidates, #218): reads the run log (R2) like the daily and weekly jobs. Starts in DRY_RUN (default true).
   - target:
       kind: CronJob
