@@ -14,7 +14,7 @@ resources:
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
   - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=d1648b5cdab3961828cdd9d3f01b578badbdc068
-  # Learned skills (#221/#222): ConfigMap learned-skills. The base and this kustomization both declare namespace ai-factory.
+  # Learned skills (#221/#222): the remote base declares namespace ai-factory; keep this overlay aligned with it.
   - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=d1648b5cdab3961828cdd9d3f01b578badbdc068
   - cloudflared.yaml
   - image-prepull.yaml
