@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
+  - https://github.com/Majowka/ai-software-factory//agents?ref=82e478f355934fd96a4c5b31d6b66dfe9ea8ab67
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=82e478f355934fd96a4c5b31d6b66dfe9ea8ab67
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=82e478f355934fd96a4c5b31d6b66dfe9ea8ab67
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=82e478f355934fd96a4c5b31d6b66dfe9ea8ab67
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -236,6 +236,29 @@ patches:
               spec:
                 containers:
                   - name: learner
+                    env:
+                      - name: RUN_LOG_URL
+                        value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
+                      - name: DRY_RUN
+                        value: "false"
+  # Monthly limit of claude-api (asf#618, Kamil 2026-12-13: 100 USD per calendar month): reads the run log with the read-only key, keeps the
+  # month in Lease claude-api-spend and from BUDGET_USD writes llm-block-claude-api until the 1st of the next month. DRY_RUN off 2026-12-14.
+  # Rollback: DRY_RUN "true" (a block already written ends by itself or: kubectl delete lease llm-block-claude-api -n ai-factory).
+  - target:
+      kind: CronJob
+      name: claude-api-budget
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: claude-api-budget
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: budget
                     env:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
