@@ -21,7 +21,7 @@ resources:
   - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
+    newTag: beedceebf9e8b0a65891068fbcf0cd458cdd3251
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
