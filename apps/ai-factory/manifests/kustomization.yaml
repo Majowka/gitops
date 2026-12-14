@@ -9,19 +9,19 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
+  - https://github.com/Majowka/ai-software-factory//agents?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=7a1a625d996514875647d5a1cae9ad5cab228d95
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 035847f68edea464e18a3246cfa0d0a4b3565fa2
+    newTag: 9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
@@ -241,6 +241,29 @@ patches:
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
                         value: "false"
+  # Monthly limit of claude-api (asf#618, Kamil 2026-12-13: 100 USD per calendar month): reads the run log with the read-only key, keeps the
+  # month in Lease claude-api-spend and from BUDGET_USD writes llm-block-claude-api until the 1st of the next month. DRY_RUN stays true: the job only prints (no Lease written, no block) until asf#619 (lease-guard VAP, incomplete reads) is pinned; the budget thread then sets it to false.
+  # Rollback: DRY_RUN "true" (a block already written ends by itself or: kubectl delete lease llm-block-claude-api -n ai-factory).
+  - target:
+      kind: CronJob
+      name: claude-api-budget
+    patch: |-
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata:
+        name: claude-api-budget
+      spec:
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                containers:
+                  - name: budget
+                    env:
+                      - name: RUN_LOG_URL
+                        value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
+                      - name: DRY_RUN
+                        value: "true"
   # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
   # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
   - target:
