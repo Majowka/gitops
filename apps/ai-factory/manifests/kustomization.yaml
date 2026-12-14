@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
+  - https://github.com/Majowka/ai-software-factory//agents?ref=a83b4ac2f99ae9fe0f3b5ff0c575184bdee7203e
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=a83b4ac2f99ae9fe0f3b5ff0c575184bdee7203e
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=a83b4ac2f99ae9fe0f3b5ff0c575184bdee7203e
   # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=a83b4ac2f99ae9fe0f3b5ff0c575184bdee7203e
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -242,8 +242,8 @@ patches:
                       - name: DRY_RUN
                         value: "false"
   # Monthly limit of claude-api (asf#618, Kamil 2026-12-13: 100 USD per calendar month): reads the run log with the read-only key, keeps the
-  # month in Lease claude-api-spend and from BUDGET_USD writes llm-block-claude-api until the 1st of the next month. DRY_RUN stays true: the job only prints (no Lease written, no block) until asf#619 (lease-guard VAP, incomplete reads) is pinned; the budget thread then sets it to false.
-  # Rollback: DRY_RUN "true" (a block already written ends by itself or: kubectl delete lease llm-block-claude-api -n ai-factory).
+  # month in Lease claude-api-spend and from BUDGET_USD writes llm-block-claude-api until the 1st of the next month. DRY_RUN stays true until a drill of the block path on a throw-away engine passed against a83b4ac (the budget thread then sets it to false). Since asf#619 (a83b4ac) the block goes through a run-note that reconcile turns into the Lease (the lease guard allows only run-dispatcher), an unreadable run-log object keeps its day out of the cache and fails the job.
+  # Rollback: DRY_RUN "true" (a block already written ends by itself). To lift one early: remove annotation ai-factory/quota-claude-api from Lease run-note-claude-api-budget FIRST, then delete Lease llm-block-claude-api (otherwise reconcile writes it again).
   - target:
       kind: CronJob
       name: claude-api-budget
