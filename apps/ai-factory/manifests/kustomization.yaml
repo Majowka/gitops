@@ -9,19 +9,19 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=8f1e1c2e007875dd4124a2a9e7c6c20f1f7aa96a
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=8f1e1c2e007875dd4124a2a9e7c6c20f1f7aa96a
+  - https://github.com/Majowka/ai-software-factory//agents?ref=d1648b5cdab3961828cdd9d3f01b578badbdc068
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=d1648b5cdab3961828cdd9d3f01b578badbdc068
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=8f1e1c2e007875dd4124a2a9e7c6c20f1f7aa96a
-  # Learned skills (#221/#222): ConfigMap learned-skills. The base sets namespace agents; this kustomization's namespace moves it to ai-factory.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=8f1e1c2e007875dd4124a2a9e7c6c20f1f7aa96a
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=d1648b5cdab3961828cdd9d3f01b578badbdc068
+  # Learned skills (#221/#222): the remote base declares namespace ai-factory; keep this overlay aligned with it.
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=d1648b5cdab3961828cdd9d3f01b578badbdc068
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
 images:
   - name: ghcr.io/majowka/factory-agent
-    newTag: 9dfcf1bc69fa2c024fbcb8df80046a31660ee3ba
+    newTag: d1648b5cdab3961828cdd9d3f01b578badbdc068
   # Reviewer pipeline (pr-review-agent): own pin by digest, independent of the tag above. A bump of the shared tag does NOT
   # move the reviewer; change this digest only in a separate PR with the "deployed -> pinned" diff for review.
   - name: factory-agent-reviewer
@@ -264,8 +264,8 @@ patches:
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
                         value: "true"
-  # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
-  # subject of the base's RoleBinding llm-slots to this namespace (it stayed `agents` and every step got 403 on Leases).
+  # Define the `pipeline` service account here, not in the remote Tekton base: otherwise Kustomize rewrites the
+  # base RoleBinding llm-slots subject to namespace `agents`, which causes 403s when the pipeline accesses Leases.
   - target:
       kind: RoleBinding
       name: llm-slots
