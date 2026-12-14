@@ -264,8 +264,8 @@ patches:
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
                         value: "true"
-  # The `pipeline` service account is defined here, not in the remote tekton base, so kustomize does not move the
-  # subject of the base's RoleBinding llm-slots to this namespace explicitly for the pipeline service account.
+  # Define the `pipeline` service account here, not in the remote Tekton base: otherwise Kustomize rewrites the
+  # base RoleBinding llm-slots subject to namespace `agents`, which causes 403s when the pipeline accesses Leases.
   - target:
       kind: RoleBinding
       name: llm-slots
