@@ -40,29 +40,6 @@ listenerTemplate:
 template:
   spec:
     serviceAccountName: arc-runner
-    # Prefer static LDC/Sysclay workers; Karpenter (KRA, HDD) takes the
-    # overflow. Sync 8k writes measured 2026-12-07: ~1.5 MB/s on Sysclay vs
-    # 40-260 kB/s on most KRA nodes, which pushed real-integration shards
-    # past their 30 min timeout.
-    affinity:
-      nodeAffinity:
-        preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            preference:
-              matchExpressions:
-                # Nie uzywac karpenter.sh/nodepool DoesNotExist: provisioner Karpentera odrzuca takie pody
-                # ("configured to not run on a Karpenter provisioned node") i nie dokłada dla nich wezlow.
-                # Wezly Karpentera maja zone=kra, stale ldc/sysclay/vrtx.
-                - key: topology.kubernetes.io/zone
-                  operator: In
-                  values: ["ldc", "sysclay"]
-          # LDC disks are the fastest measured (~6.9 MB/s sync).
-          - weight: 50
-            preference:
-              matchExpressions:
-                - key: topology.kubernetes.io/zone
-                  operator: In
-                  values: ["ldc"]
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
