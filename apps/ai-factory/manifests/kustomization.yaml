@@ -242,7 +242,7 @@ patches:
                       - name: DRY_RUN
                         value: "false"
   # Monthly limit of claude-api (asf#618, Kamil 2026-12-13: 100 USD per calendar month): reads the run log with the read-only key, keeps the
-  # month in Lease claude-api-spend and from BUDGET_USD writes llm-block-claude-api until the 1st of the next month. DRY_RUN stays true until a drill of the block path on a throw-away engine passed against a83b4ac (the budget thread then sets it to false). Since asf#619 (a83b4ac) the block goes through a run-note that reconcile turns into the Lease (the lease guard allows only run-dispatcher), an unreadable run-log object keeps its day out of the cache and fails the job.
+  # month in Lease claude-api-spend and from BUDGET_USD writes llm-block-claude-api until the 1st of the next month. Live since 2026-12-17 (Kamil): at 100 % the block is written and the Claude subscription takes over (asf#646, CLAUDE_API_SPENT_ENGINE). Since asf#619 (a83b4ac) the block goes through a run-note that reconcile turns into the Lease (the lease guard allows only run-dispatcher), an unreadable run-log object keeps its day out of the cache and fails the job.
   # Rollback: DRY_RUN "true" (a block already written ends by itself). To lift one early: remove annotation ai-factory/quota-claude-api from Lease run-note-claude-api-budget FIRST, then delete Lease llm-block-claude-api (otherwise reconcile writes it again).
   - target:
       kind: CronJob
@@ -263,7 +263,7 @@ patches:
                       - name: RUN_LOG_URL
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
-                        value: "true"
+                        value: "false"
   # Define the `pipeline` service account here, not in the remote Tekton base: otherwise Kustomize rewrites the
   # base RoleBinding llm-slots subject to namespace `agents`, which causes 403s when the pipeline accesses Leases.
   - target:
