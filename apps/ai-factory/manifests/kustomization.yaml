@@ -67,7 +67,7 @@ patches:
         path: /spec/tasks/3/taskSpec/steps/0/image
         value: factory-agent-reviewer
   # verify step of every pipeline (Task verify-build): memory limit 3Gi -> 6Gi. The mesh-manager verify (Go -race, Maven) was
-  # OOMKilled (pr-comment-agent-i7266565539, sysclay-k3s-worker-2, 2026-11-30). The request stays 1Gi; Sysclay workers have
+  # OOMKilled (pr-comment-agent-i7266565539, sysclay-k3s-worker-2, 2026-11-30). The request is raised too (see below); Sysclay workers have
   # 15.6 Gi, LDC workers 7.8 Gi, so one verify pod still fits on any node. `test` ops fail the build if the base changes.
   - target:
       kind: Task
