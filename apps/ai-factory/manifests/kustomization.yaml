@@ -82,14 +82,16 @@ patches:
       - op: replace
         path: /spec/steps/0/computeResources/limits/memory
         value: 6Gi
-      # request 1Gi -> 2Gi: the scheduler counts only the request, so a verify must not land on a node that has no room.
-      # Measured peak of a verify pod is about 1.3 GB, so 2Gi leaves headroom; 3Gi let only two verify pods fit on an 8 GB worker.
+      # request 1Gi -> 1792Mi: the scheduler counts only the request, so a verify must not land on a node that has no room.
+      # Not more: verify must run on the node of its local-path workspace. An 8 GB KRA node with an ARC runner (4Gi + dind 1500Mi)
+      # and the daemonsets has 1921Mi free; with 2Gi verify waited until the runner job ended (2026-12-18).
+      # Measured peak of a verify pod is about 1.3 GB, so 1792Mi still leaves headroom.
       - op: test
         path: /spec/steps/0/computeResources/requests/memory
         value: 1Gi
       - op: replace
         path: /spec/steps/0/computeResources/requests/memory
-        value: 2Gi
+        value: 1792Mi
   # Requirements scan: hourly, only for issues labeled `requirements` in the repositories below. The `test` ops make
   # the patch fail (instead of patching the wrong variable) if the env order in the base CronJob changes.
   # MAX_OPEN 2: at most two open task issues per requirements issue, to keep the cluster load low.
