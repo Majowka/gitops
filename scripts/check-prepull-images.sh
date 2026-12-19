@@ -8,7 +8,9 @@ set -euo pipefail
 dir="${1:-apps/ai-factory/manifests}"
 out="${KUSTOMIZE_OUT:-}"
 if [ -z "$out" ]; then out="$(mktemp)"; trap 'rm -f "$out"' EXIT; kustomize build "$dir" > "$out"; fi
-python3 - "$out" <<'PY'
+tkout="${TEKTON_OUT:-}"
+if [ -z "$tkout" ] && [ -d "${TEKTON_DIR:-apps/tekton/manifests}" ]; then tkout="$(mktemp)"; trap 'rm -f "$out" "$tkout"' EXIT; kustomize build "${TEKTON_DIR:-apps/tekton/manifests}" > "$tkout"; fi
+python3 - "$out" "$tkout" <<'PY'
 import sys, yaml
 docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 def steps(d):
@@ -33,6 +35,16 @@ for d in docs:
         prepull = {c["image"] for c in ps.get("containers", []) + ps.get("initContainers", [])}
 if not prepull:
     sys.exit("DaemonSet factory-agent-prepull not found in the render")
+# Tekton's own images (args of the controller in apps/tekton): entrypoint = init container of every step pod, shell = `prepare`/script steps.
+tk = sys.argv[2] if len(sys.argv) > 2 else ""
+if tk:
+    for d in (x for x in yaml.safe_load_all(open(tk)) if x):
+        if d.get("kind") == "Deployment" and d["metadata"]["name"] == "tekton-pipelines-controller":
+            for c in d["spec"]["template"]["spec"]["containers"]:
+                a = c.get("args", [])
+                for flag in ("-entrypoint-image", "-shell-image"):
+                    if flag in a:
+                        needed.setdefault(a[a.index(flag) + 1], set()).add(f"tekton-pipelines-controller {flag}")
 missing = {i: u for i, u in needed.items() if i not in prepull}
 for i in sorted(needed):
     print(("MISSING " if i in missing else "ok      ") + i + f"  ({len(needed[i])} users)")

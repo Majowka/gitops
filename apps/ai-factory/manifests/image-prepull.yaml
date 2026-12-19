@@ -4,8 +4,8 @@
 # it right after the deploy instead of inside the first run. The pod only sleeps.
 # The Tekton helper images are kept the same way (2026-12-06: print-event waited 415 s for them on a fresh kamil-poc node):
 # entrypoint (init container of every step pod) and busybox (shell image) are set in the args of tekton-pipelines-controller,
-# ubi-minimal runs print-event. After a Tekton upgrade, update the entrypoint reference to the new args (a stale one only
-# costs the pull it was meant to save).
+# ubi-minimal runs print-event. After a Tekton upgrade, update both references to the new args: scripts/check-prepull-images.sh compares them with the
+# -entrypoint-image / -shell-image args of apps/tekton and fails on a stale one (2026-12-19: v1.19.0 was warmed while v1.6.0 ran).
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -30,7 +30,7 @@ spec:
       initContainers:
         # Distroless image without sleep: run the copy that Tekton's own `prepare` init container runs, then exit.
         - name: prepull-tekton-entrypoint
-          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.19.0@sha256:cd4b414746e5d80d076af092fae23ce2e98d2c21f3b57c80572c7f0494c53c50
+          image: ghcr.io/tektoncd/pipeline/entrypoint-bff0a22da108bc2f16c818c97641a296:v1.6.0@sha256:255ea8fadab1481fbd1e562d9ac7d4008cd9515de5f952647c8959028c8990a0
           imagePullPolicy: IfNotPresent
           command: ["/ko-app/entrypoint", "init", "/ko-app/entrypoint", "/tekton/entrypoint"]
           volumeMounts:
@@ -88,7 +88,7 @@ spec:
             seccompProfile:
               type: RuntimeDefault
         - name: prepull-busybox
-          image: cgr.dev/chainguard/busybox@sha256:c432cd921bcac8307c9aac1f0e80ca073a60872c645c703d9541d339b3cf5411
+          image: cgr.dev/chainguard/busybox@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "while :; do sleep 3600; done"]
           resources:
