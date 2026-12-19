@@ -39,5 +39,6 @@ zones:
         - {key: dedicated, operator: Equal, value: cache, effect: NoSchedule}
     ips: {hub: 10.43.225.92, gcr: 10.43.171.17, mcr: 10.43.229.194, ghcr: 10.43.92.98, ecr: 10.43.92.103}
     skip: [actions_cache]
-    # kamil-worker: ~34.5 GB ephemeral storage (~15 GB OS + images), keep total cache sizeLimits <= ~23 Gi.
-    sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 3Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, toolcache: 1Gi, ecr: 1Gi}
+    # kamil-worker: ~34 GiB disk (~7 GiB OS + images, measured 2026-12-19). The ghcr layer store prunes down to half
+    # of its limit here (3 GiB free for uploads), so finished data stays at ~22 Gi although the limits add up to 25 Gi.
+    sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 5Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, toolcache: 1Gi, ecr: 1Gi}

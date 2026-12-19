@@ -78,6 +78,22 @@ def components(spec):
     return [n for n in names if n not in spec.get("skip", [])]
 
 
+def size_caps(sizes, caps):
+    """nginx max_size of the ghcr proxy and MAX_KB of the ghcr layer store, derived from their emptyDir limits.
+
+    nginx does not count files still being downloaded (use_temp_path=off puts them in the cache volume) and trims only
+    periodically, so keep at least 2 GiB (more than one large image) free, and no more than 80% of the limit.
+    The layer store prunes only finished blobs, so uploads in flight need their own room: at least 3 GiB, which is what
+    its nginx lets in at once (limit_conn 3 uploads, client_max_body_size 1g)."""
+    gib = {k: int(v[:-2]) for k, v in sizes.items() if k in ("ghcr", "ghcr_blobs") and re.fullmatch(r"\d+Gi", v)}
+    if len(gib) != 2 or gib["ghcr"] < 4 or gib["ghcr_blobs"] < 4:
+        return "ghcr and ghcr_blobs need a size of at least 4Gi, in whole Gi"
+    mib = min(gib["ghcr"] * 1024 * 4 // 5, (gib["ghcr"] - 2) * 1024)
+    caps["CACHE_MAX_GHCR"] = f"{mib // 1024}g" if mib % 1024 == 0 else f"{mib}m"
+    caps["MAX_KB_GHCR_BLOBS"] = str(min(gib["ghcr_blobs"] * 2 // 3, gib["ghcr_blobs"] - 3) * 1024 * 1024)
+    return ""
+
+
 def render():
     cfg = yaml.safe_load((PACK / "zones.yaml").read_text(encoding="utf-8"))
     errors, files, seen_ips = [], {}, {}
@@ -90,6 +106,11 @@ def render():
             if ip in seen_ips:
                 errors.append(f"{z}: {k} ClusterIP {ip} already used by {seen_ips[ip]}")
             seen_ips[ip] = f"{z}/{k}"
+        # Self-pruning caches must stop below their emptyDir limit, or kubelet evicts the pod and the cache with it.
+        caps = {}
+        if (errs := size_caps(sizes, caps)):
+            errors.append(f"{z}: {errs}")
+            continue
         for name in components(spec):
             tpl, out, size_key = COMPONENTS[name]
             t = (PACK / "templates" / tpl).read_text(encoding="utf-8")
@@ -101,6 +122,8 @@ def render():
                 # byte budget for servers that need a number: 80% of the emptyDir limit
                 if v.endswith("Gi"):
                     t = t.replace(f"@BYTES_{k.upper()}@", str(int(float(v[:-2]) * 0.8 * 2**30)))
+            for k, v in caps.items():
+                t = t.replace(f"@{k}@", v)
             t = t.replace("@ZONE@", z).replace("@TITLE@", spec["title"])
             left = sorted(set(re.findall(r"@[A-Z_]+@", t)))
             if left:

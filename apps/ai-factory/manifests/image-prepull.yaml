@@ -19,7 +19,8 @@ spec:
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 100%
+      # 4, not 100%: with all ~24 nodes at once one cache pod serves every pull and each takes 16-17 min (2026-12-19)
+      maxUnavailable: 4
   template:
     metadata:
       labels:

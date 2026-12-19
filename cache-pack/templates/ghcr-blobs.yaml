@@ -37,9 +37,14 @@ data:
       fastcgi_temp_path /tmp/fastcgi;
       uwsgi_temp_path /tmp/uwsgi;
       scgi_temp_path /tmp/scgi;
+      # At most 3 uploads of at most 1 GiB at a time: that is the room cache-pack.py keeps free above MAX_KB. A refused
+      # upload is only a missed cache fill, the sidecar tries again later.
+      map $request_method $upload { PUT all; default ""; }
+      limit_conn_zone $upload zone=uploads:64k;
+      limit_conn_status 429;
       server {
         listen 5000;
-        client_max_body_size 3g;
+        client_max_body_size 1g;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_http_version 1.1;
@@ -54,6 +59,7 @@ data:
         # write: upload session of the one repository
         location ~ ^/v2/shelf/blobs/uploads/ {
           limit_except POST PUT { deny all; }
+          limit_conn uploads 3;
           proxy_pass http://127.0.0.1:5001;
         }
         # manifests and the rest are not served: dockerd goes to ghcr.io
@@ -61,16 +67,32 @@ data:
       }
     }
   prune.sh: |
-    # Oldest blobs out once the store passes MAX_KB.
-    B=/var/lib/registry/docker/registry/v2/blobs/sha256
+    # Oldest data out once the store passes MAX_KB. Uploads in flight stay within MAX_KB (nginx: 3 x 1 GiB), so between
+    # two passes the volume only grows by what the network delivers in a few seconds. One listing per pass: every refused
+    # upload leaves an empty session, and removing them one du at a time cannot keep up (load test, 2026-12-19).
+    V=/var/lib/registry/docker/registry/v2
+    B=$V/blobs/sha256
+    U=$V/repositories/shelf/_uploads
+    # keep <dir> <KiB>: the newest "data" files that fit stay, the directories of older ones are removed
+    keep() {
+      [ -d "$1" ] || return 0
+      find "$1" -type f -name data -exec stat -c '%Y %s %n' {} + | sort -rn |
+        awk -v max="$2" '$2 > 0 { sum += $2; if (sum > max * 1024) print $3 }' |
+        while read -r f; do rm -rf "$(dirname "$f")"; done
+    }
     while true; do
-      # the whole volume counts (uploads in flight too), only finished blobs can be removed
-      while [ -d "$B" ] && [ "$(du -sk /var/lib/registry | cut -f1)" -gt "$MAX_KB" ]; do
-        f=$(find "$B" -type f -name data -exec stat -c '%Y %n' {} + | sort -n | head -1 | cut -d' ' -f2-)
-        [ -n "$f" ] || break
-        rm -rf "$(dirname "$f")"
-      done
-      sleep 30
+      # an upload nobody has written to for 10 min is dead (the sidecar gives up after 600 s)
+      if [ -d "$U" ]; then
+        find "$U" -type f -name data -mmin +10 | while read -r f; do rm -rf "$(dirname "$f")"; done
+      fi
+      # unfinished data first (it counts against MAX_KB too), finished blobs get what is left
+      keep "$U" "$MAX_KB"
+      used=0
+      [ -d "$U" ] && used=$(du -sk "$U" | cut -f1)
+      left=$(( MAX_KB - used ))
+      [ "$left" -gt 0 ] || left=0
+      keep "$B" "$left"
+      sleep 2
     done
 ---
 apiVersion: apps/v1
@@ -137,7 +159,7 @@ spec:
           image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           command: ["/bin/sh", "/scripts/prune.sh"]
           env:
-            - {name: MAX_KB, value: "8388608"}
+            - {name: MAX_KB, value: "@MAX_KB_GHCR_BLOBS@"}
           securityContext: *hardened
           resources:
             requests: {cpu: 5m, memory: 16Mi}
