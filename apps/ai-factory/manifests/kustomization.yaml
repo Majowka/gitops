@@ -30,7 +30,7 @@ images:
 configurations:
   - tekton-images.yaml
 patches:
-  # run-dispatcher (dispatch + reconcile containers) only on the k3s nodes of LDC and Sysclay (label zone). 2026-12-19 16:16Z: the pod
+  # run-dispatcher (dispatch + reconcile containers) only on the k3s nodes of LDC and Sysclay (label topology.kubernetes.io/zone). 2026-12-19 16:16Z: the pod
   # moved to a Karpenter node of KRA (kamil-poc-*), which went NotReady with 6 others; no run started (14 Pending). The dispatcher is the
   # one component every run depends on, so it must not sit on autoscaled PoC nodes. `test` op: fail the build if the container list changes.
   - target:
@@ -44,7 +44,7 @@ patches:
             requiredDuringSchedulingIgnoredDuringExecution:
               nodeSelectorTerms:
                 - matchExpressions:
-                    - {key: zone, operator: In, values: [ldc, sysclay]}
+                    - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay]}
   # PipelineRuns inherit the annotations of their Pipeline (and its Argo tracking id), so Argo CD lists every run in the
   # app tree and one failed run (e.g. engine quota used up) turned the whole app Degraded. A run's result is not the
   # health of the deployment: leave runs out of it (failures are reported on the PR/issue and in the run log).
