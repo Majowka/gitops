@@ -51,3 +51,17 @@ jobs:
         run: |
           bash scripts/check-canary-gate-test.sh
           bash scripts/check-canary-gate.sh
+      - name: A factory pin passed the matrix step x engine (candidate image and config, every step on every engine; observation stage)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 50
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          # observe: no status (controller down) passes, a red matrix always fails; enforce: no green status = no merge. Switch after the first pin has passed.
+          PIN_MATRIX_MODE: observe
+        run: |
+          bash scripts/check-pin-matrix-test.sh
+          bash scripts/check-pin-matrix.sh
