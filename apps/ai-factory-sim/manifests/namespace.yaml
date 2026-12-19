@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ai-factory-sim
+  labels:
+    # no ai-factory/lease-guard: the canary writes the test llm-block Leases itself
+    app.kubernetes.io/part-of: ai-factory

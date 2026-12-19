@@ -1,0 +1,34 @@
+# Isolated namespace of the engine-fallback canary (CronJob engine-fallback-canary of ai-software-factory, namespace ai-factory): the live
+# run-dispatcher script is run against test Leases llm-block-<engine> and Pending test runs here, so the real Leases, runs and Max thresholds of
+# ai-factory are never touched. Pipelines never run a pod (a `when` that is never true).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ai-factory-sim
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Majowka/gitops.git
+    targetRevision: main
+    path: apps/ai-factory-sim/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai-factory-sim
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
