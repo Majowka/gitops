@@ -82,13 +82,15 @@ def size_caps(sizes, caps):
     """nginx max_size of the ghcr proxy and MAX_KB of the ghcr layer store, derived from their emptyDir limits.
 
     nginx does not count files still being downloaded (use_temp_path=off puts them in the cache volume) and trims only
-    periodically, so keep at least 2 GiB (more than one large image) free, and no more than 80% of the limit."""
+    periodically, so keep at least 2 GiB (more than one large image) free, and no more than 80% of the limit.
+    The layer store prunes only finished blobs, so uploads in flight need their own room: at least 3 GiB, one request of
+    the largest size its nginx accepts (client_max_body_size 3g)."""
     gib = {k: int(v[:-2]) for k, v in sizes.items() if k in ("ghcr", "ghcr_blobs") and re.fullmatch(r"\d+Gi", v)}
-    if len(gib) != 2 or gib["ghcr"] < 4:
-        return "ghcr needs a size of at least 4Gi and ghcr_blobs a size in whole Gi"
+    if len(gib) != 2 or gib["ghcr"] < 4 or gib["ghcr_blobs"] < 4:
+        return "ghcr and ghcr_blobs need a size of at least 4Gi, in whole Gi"
     mib = min(gib["ghcr"] * 1024 * 4 // 5, (gib["ghcr"] - 2) * 1024)
     caps["CACHE_MAX_GHCR"] = f"{mib // 1024}g" if mib % 1024 == 0 else f"{mib}m"
-    caps["MAX_KB_GHCR_BLOBS"] = str(gib["ghcr_blobs"] * 1024 * 1024 * 2 // 3)
+    caps["MAX_KB_GHCR_BLOBS"] = str(min(gib["ghcr_blobs"] * 2 // 3, gib["ghcr_blobs"] - 3) * 1024 * 1024)
     return ""
 
 
@@ -108,6 +110,7 @@ def render():
         caps = {}
         if (errs := size_caps(sizes, caps)):
             errors.append(f"{z}: {errs}")
+            continue
         for name in components(spec):
             tpl, out, size_key = COMPONENTS[name]
             t = (PACK / "templates" / tpl).read_text(encoding="utf-8")
