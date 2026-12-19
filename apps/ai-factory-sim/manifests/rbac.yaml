@@ -1,0 +1,40 @@
+# What the live dispatch script and the canary need in THIS namespace (the same as Role run-dispatcher of ai-factory, plus create/deletecollection
+# for the test objects). The canary's ServiceAccount lives in ai-factory and can only read Deployment run-dispatcher there.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: engine-fallback-canary
+  namespace: ai-factory-sim
+rules:
+  - apiGroups: [tekton.dev]
+    resources: [pipelineruns]
+    verbs: [list, get, create, patch, delete, deletecollection]
+  - apiGroups: [tekton.dev]
+    resources: [pipelines]
+    verbs: [get, list]
+  - apiGroups: [tekton.dev]
+    resources: [taskruns]
+    verbs: [list]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [list, get, create, update, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [list, delete]
+  - apiGroups: [triggers.tekton.dev]
+    resources: [triggertemplates]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: engine-fallback-canary
+  namespace: ai-factory-sim
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: engine-fallback-canary
+subjects:
+  - kind: ServiceAccount
+    name: engine-fallback-canary
+    namespace: ai-factory

@@ -1,0 +1,62 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: issue-agent
+  namespace: ai-factory-sim
+spec:
+  params:
+    - {name: repo-full-name, type: string, default: ""}
+    - {name: issue, type: string, default: ""}
+    - {name: pr-number, type: string, default: ""}
+    - {name: mode, type: string, default: ""}
+    - {name: comment-body, type: string, default: ""}
+  tasks:
+    # never true: a started test run ends Succeeded without a pod
+    - name: never
+      when:
+        - {input: "a", operator: in, values: ["b"]}
+      taskSpec:
+        steps:
+          - {name: noop, image: ghcr.io/majowka/factory-agent:latest, script: "true"}
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: pr-comment-agent
+  namespace: ai-factory-sim
+spec:
+  params:
+    - {name: repo-full-name, type: string, default: ""}
+    - {name: issue, type: string, default: ""}
+    - {name: pr-number, type: string, default: ""}
+    - {name: mode, type: string, default: ""}
+    - {name: comment-body, type: string, default: ""}
+  tasks:
+    # never true: a started test run ends Succeeded without a pod
+    - name: never
+      when:
+        - {input: "a", operator: in, values: ["b"]}
+      taskSpec:
+        steps:
+          - {name: noop, image: ghcr.io/majowka/factory-agent:latest, script: "true"}
+---
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: pr-review-agent
+  namespace: ai-factory-sim
+spec:
+  params:
+    - {name: repo-full-name, type: string, default: ""}
+    - {name: issue, type: string, default: ""}
+    - {name: pr-number, type: string, default: ""}
+    - {name: mode, type: string, default: ""}
+    - {name: comment-body, type: string, default: ""}
+  tasks:
+    # never true: a started test run ends Succeeded without a pod
+    - name: never
+      when:
+        - {input: "a", operator: in, values: ["b"]}
+      taskSpec:
+        steps:
+          - {name: noop, image: ghcr.io/majowka/factory-agent:latest, script: "true"}
