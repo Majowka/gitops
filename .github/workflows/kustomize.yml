@@ -60,7 +60,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
-          # observe: no status (controller down) passes, a red matrix always fails; enforce: no green status = no merge. Switch after the first pin has passed.
+          # observe: nothing blocks (a red matrix is only a warning while the probe is not proven); enforce: no green status = no merge. Switch after the first pin has passed.
           PIN_MATRIX_MODE: observe
         run: |
           bash scripts/check-pin-matrix-test.sh
