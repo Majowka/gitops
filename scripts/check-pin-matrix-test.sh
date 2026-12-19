@@ -23,9 +23,10 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 echo y >> "$r/other.txt"; git -C "$r" commit -qam other
 STATE='failure|matrix FAILED: review/opencode' run >/dev/null || fail "refused a PR that does not change the pin"
 sed -i "s/a\{40\}/$(printf 'c%.0s' {1..40})/" "$k"; git -C "$r" commit -qam bump
-out="$(STATE='failure|matrix FAILED: review/opencode' run)" && fail "pin bump with a red matrix passed"
+STATE='failure|matrix FAILED: x' MODE=observe run >/dev/null || fail "observe: a red matrix must not block"
+out="$(STATE='failure|matrix FAILED: review/opencode' MODE=enforce run)" && fail "pin bump with a red matrix passed"
 grep -q 'review/opencode' <<<"$out" || fail "the cells are not named: $out"
-STATE='error|x' run >/dev/null && fail "errored matrix passed"
+STATE='error|x' MODE=enforce run >/dev/null && fail "errored matrix passed"
 STATE='success|matrix ok' run >/dev/null || fail "green matrix refused"
 STATE='failure|x' LABELS="a matrix-skip" run >/dev/null || fail "matrix-skip ignored"
 # no status: observe passes after the grace, enforce fails after the wait
@@ -37,13 +38,13 @@ grep -q "still 'pending' after" <<<"$out" || fail "pending must wait the whole W
 STATE='pending|matrix running' MODE=enforce run >/dev/null && fail "enforce: pending after the wait passed"
 # digest-only bump is a pin change too
 git -C "$r" reset -q --hard "$base"; printf '  - digest: sha256:x\n' >> "$k"; git -C "$r" commit -qam digest
-STATE='failure|x' run >/dev/null && fail "digest bump with a red matrix passed"
+STATE='failure|x' MODE=enforce run >/dev/null && fail "digest bump with a red matrix passed"
 # newTag-only bump, indented and as an unindented list item
 git -C "$r" reset -q --hard "$base"; sed -i "s/b\{40\}/$(printf 'd%.0s' {1..40})/" "$k"; git -C "$r" commit -qam tag
-STATE='failure|x' run >/dev/null && fail "newTag-only bump with a red matrix passed"
+STATE='failure|x' MODE=enforce run >/dev/null && fail "newTag-only bump with a red matrix passed"
 git -C "$r" reset -q --hard "$base"; sed -i 's/^  - newTag:/- newTag:/' "$k"; git -C "$r" commit -qam style
 sed -i "s/b\{40\}/$(printf 'e%.0s' {1..40})/" "$k"; git -C "$r" commit -qam tag2
-STATE='failure|x' run >/dev/null && fail "unindented '- newTag:' bump with a red matrix passed"
+STATE='failure|x' MODE=enforce run >/dev/null && fail "unindented '- newTag:' bump with a red matrix passed"
 # a base commit that is not in the clone: fail, never pass
 (cd "$r" && PATH="$w/bin:$PATH" BASE_SHA=0000000000000000000000000000000000000001 HEAD_SHA=abc PR_NUMBER=1 REPO=o/r LABELS= STATE='success|x' bash "$here/check-pin-matrix.sh" >/dev/null 2>&1) && fail "an unreadable diff passed"
 echo "ok: check-pin-matrix.sh"
