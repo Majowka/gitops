@@ -45,13 +45,18 @@ if not prepull:
 # Tekton's own images (args of the controller in apps/tekton): entrypoint = init container of every step pod, shell = `prepare`/script steps.
 tk = sys.argv[2] if len(sys.argv) > 2 else ""
 if tk:
+    found = set()
     for d in (x for x in yaml.safe_load_all(open(tk)) if x):
         if d.get("kind") == "Deployment" and d["metadata"]["name"] == "tekton-pipelines-controller":
             for c in d["spec"]["template"]["spec"]["containers"]:
                 a = c.get("args", [])
                 for flag in ("-entrypoint-image", "-shell-image"):
                     if flag in a:
+                        found.add(flag)
                         needed.setdefault(a[a.index(flag) + 1], set()).add(f"tekton-pipelines-controller {flag}")
+    for flag in ("-entrypoint-image", "-shell-image"):
+        if flag not in found:
+            sys.exit(f"::error::{flag} not found in the args of tekton-pipelines-controller (parser out of date?)")
 missing = {i: u for i, u in needed.items() if i not in prepull}
 for i in sorted(needed):
     print(("MISSING " if i in missing else "ok      ") + i + f"  ({len(needed[i])} users)")
