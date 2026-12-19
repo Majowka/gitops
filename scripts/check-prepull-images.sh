@@ -2,6 +2,7 @@
 # Every image used by a step of a Tekton Task/Pipeline of the AI factory must be in the image-prepull DaemonSet
 # (factory-agent-prepull), otherwise a node pulls it inside a run (mm#8307: 1 GB agent image, 5 min in `prepare`).
 # Works on the rendered kustomization, so pins by tag and by digest (reviewer alias) are compared as they will be deployed.
+# Pipelines with taskRef are not scanned: the referenced Tasks are scanned as Tasks of the same render.
 # Usage: check-prepull-images.sh [dir]   (default apps/ai-factory/manifests; KUSTOMIZE_OUT=<file> uses a prebuilt render)
 set -euo pipefail
 dir="${1:-apps/ai-factory/manifests}"
@@ -13,15 +14,18 @@ docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
 def steps(d):
     k = d.get("kind"); s = d.get("spec") or {}
     if k == "Task":
-        yield from (s.get("steps") or []) + (s.get("sidecars") or [])
+        yield from ((x, s) for x in (s.get("steps") or []) + (s.get("sidecars") or []))
     elif k == "Pipeline":
         for t in (s.get("tasks") or []) + (s.get("finally") or []):
             ts = t.get("taskSpec") or {}
-            yield from (ts.get("steps") or []) + (ts.get("sidecars") or [])
+            yield from ((x, ts) for x in (ts.get("steps") or []) + (ts.get("sidecars") or []))
 needed = {}
 for d in docs:
-    for st in steps(d):
-        needed.setdefault(st["image"], set()).add(f'{d["kind"]}/{d["metadata"]["name"]}')
+    for st, parent in steps(d):
+        img = st.get("image") or (parent.get("stepTemplate") or {}).get("image")
+        if not img:
+            continue
+        needed.setdefault(img, set()).add(f'{d["kind"]}/{d["metadata"]["name"]}')
 prepull = set()
 for d in docs:
     if d.get("kind") == "DaemonSet" and d["metadata"]["name"] == "factory-agent-prepull":
