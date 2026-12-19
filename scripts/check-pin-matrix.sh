@@ -30,6 +30,8 @@ while :; do
     pending) seen_pending=1 ;;
   esac
   now="$(date +%s)"; waited=$((now - start))
+  # pure observation: one read, no waiting (a pin must not sit behind probes that are still running)
+  if [ "$mode" = observe ]; then echo "warning: factory/pin-matrix on $head_sha is '$state' (observation stage: not waiting, not blocking)"; exit 0; fi
   # observe: a controller that never answers must not hold every pin for the whole wait
   if [ "$mode" = observe ] && [ -z "$seen_pending" ] && [ "$waited" -ge "$grace_s" ]; then
     echo "warning: no factory/pin-matrix status after ${waited}s (observation stage: the controller is not running yet): pass"; exit 0

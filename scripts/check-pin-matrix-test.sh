@@ -23,7 +23,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 echo y >> "$r/other.txt"; git -C "$r" commit -qam other
 STATE='failure|matrix FAILED: review/opencode' run >/dev/null || fail "refused a PR that does not change the pin"
 sed -i "s/a\{40\}/$(printf 'c%.0s' {1..40})/" "$k"; git -C "$r" commit -qam bump
-STATE='failure|matrix FAILED: x' MODE=observe run >/dev/null || fail "observe: a red matrix must not block"
+out="$(STATE='failure|matrix FAILED: x' MODE=observe run)" || fail "observe: a red matrix must not block"
+grep -q "matrix FAILED: x" <<<"$out" || fail "observe must report the red cells: $out"
 out="$(STATE='failure|matrix FAILED: review/opencode' MODE=enforce run)" && fail "pin bump with a red matrix passed"
 grep -q 'review/opencode' <<<"$out" || fail "the cells are not named: $out"
 STATE='error|x' MODE=enforce run >/dev/null && fail "errored matrix passed"
@@ -33,8 +34,8 @@ STATE='failure|x' LABELS="a matrix-skip" run >/dev/null || fail "matrix-skip ign
 STATE='none|' MODE=observe run >/dev/null || fail "observe: no status must pass"
 STATE='none|' MODE=enforce run >/dev/null && fail "enforce: no status passed"
 # pending: observe passes only after the whole wait, enforce fails
-out="$(STATE='pending|matrix running' MODE=observe run)" || fail "observe: pending after the wait must pass"
-grep -q "still 'pending' after" <<<"$out" || fail "pending must wait the whole WAIT_S, not the grace: $out"
+s0=$(date +%s); out="$(STATE='pending|matrix running' MODE=observe run)" || fail "observe: pending must pass"
+[ $(( $(date +%s) - s0 )) -lt 2 ] || fail "observe must not wait on pending"
 STATE='pending|matrix running' MODE=enforce run >/dev/null && fail "enforce: pending after the wait passed"
 # digest-only bump is a pin change too
 git -C "$r" reset -q --hard "$base"; printf '  - digest: sha256:x\n' >> "$k"; git -C "$r" commit -qam digest
