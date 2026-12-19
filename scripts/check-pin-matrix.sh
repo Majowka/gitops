@@ -11,13 +11,15 @@ set -euo pipefail
 k=apps/ai-factory/manifests/kustomization.yaml
 base="${BASE_SHA:?BASE_SHA}"; head_sha="${HEAD_SHA:?HEAD_SHA}"
 mode="${PIN_MATRIX_MODE:-observe}"; wait_s="${WAIT_S:-2400}"; grace_s="${NONE_GRACE_S:-240}"; poll_s="${POLL_S:-30}"
-pin_changed="$(git diff "$base" HEAD -U0 -- "$k" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:|digest:)' || true)"
+# a failed diff (base object not fetched) must not read as "no pin change": the gate fails instead of passing what it never examined
+diff_out="$(git diff "$base" HEAD -U0 -- "$k")" || { echo "FAIL: git diff $base..HEAD failed: the pin change cannot be examined" >&2; exit 1; }
+pin_changed="$(printf '%s\n' "$diff_out" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:|digest:)' || true)"
 [ -n "$pin_changed" ] || { echo "ok: the PR does not change the factory pin, no matrix gate"; exit 0; }
 labels="$(gh api "repos/${REPO:?REPO}/issues/${PR_NUMBER:?PR_NUMBER}" --jq '[.labels[].name] | join(" ")' 2>/dev/null || { echo "warning: could not read the labels of the PR, matrix-skip not honoured" >&2; true; })"
 case " $labels " in *" matrix-skip "*) echo "ok: label matrix-skip, the matrix gate is skipped"; exit 0 ;; esac
 start="$(date +%s)"; seen_pending=""
 while :; do
-  line="$(gh api "repos/$REPO/commits/$head_sha/statuses?per_page=100" --jq '[.[] | select(.context == "factory/pin-matrix")] | sort_by(.created_at) | last | (.state // "none") + "|" + (.description // "")' 2>/dev/null || echo "none|")"
+  line="$(gh api "repos/$REPO/commits/$head_sha/statuses?per_page=100" --jq '[.[] | select(.context == "factory/pin-matrix")] | first | (.state // "none") + "|" + (.description // "")' 2>/dev/null || echo "none|")"
   state="${line%%|*}"; desc="${line#*|}"
   case "$state" in
     success) echo "ok: factory/pin-matrix on $head_sha: $desc"; exit 0 ;;
