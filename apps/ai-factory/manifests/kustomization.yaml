@@ -45,6 +45,31 @@ patches:
               nodeSelectorTerms:
                 - matchExpressions:
                     - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay]}
+  # Same for the factory's CronJobs (ci-sweep, webhook-replay, run-pruner, claude-api-budget, run-scorer, ...) and run-status: on 2026-12-19
+  # 16:45-16:55Z their jobs landed on Karpenter KRA nodes without network/DNS and failed, which made the Argo app Degraded.
+  - target:
+      kind: CronJob
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay]}
+  - target:
+      kind: Deployment
+      name: run-status
+    patch: |-
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay]}
   # PipelineRuns inherit the annotations of their Pipeline (and its Argo tracking id), so Argo CD lists every run in the
   # app tree and one failed run (e.g. engine quota used up) turned the whole app Degraded. A run's result is not the
   # health of the deployment: leave runs out of it (failures are reported on the PR/issue and in the run log).
