@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=73c6d7b57a8bda69826646380c22c895befe4db5
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=73c6d7b57a8bda69826646380c22c895befe4db5
+  - https://github.com/Majowka/ai-software-factory//agents?ref=14d6f02b2c7cbbe955806705248a1ee5fdcb448d
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=14d6f02b2c7cbbe955806705248a1ee5fdcb448d
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=73c6d7b57a8bda69826646380c22c895befe4db5
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=14d6f02b2c7cbbe955806705248a1ee5fdcb448d
   # Learned skills (#221/#222): the remote base declares namespace ai-factory; keep this overlay aligned with it.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=73c6d7b57a8bda69826646380c22c895befe4db5
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=14d6f02b2c7cbbe955806705248a1ee5fdcb448d
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
