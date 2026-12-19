@@ -83,8 +83,8 @@ def size_caps(sizes, caps):
 
     nginx does not count files still being downloaded (use_temp_path=off puts them in the cache volume) and trims only
     periodically, so keep at least 2 GiB (more than one large image) free, and no more than 80% of the limit.
-    The layer store prunes only finished blobs, so uploads in flight need their own room: at least 3 GiB, one request of
-    the largest size its nginx accepts (client_max_body_size 3g)."""
+    The layer store prunes only finished blobs, so uploads in flight need their own room: at least 3 GiB, which is what
+    its nginx lets in at once (limit_conn 3 uploads, client_max_body_size 1g)."""
     gib = {k: int(v[:-2]) for k, v in sizes.items() if k in ("ghcr", "ghcr_blobs") and re.fullmatch(r"\d+Gi", v)}
     if len(gib) != 2 or gib["ghcr"] < 4 or gib["ghcr_blobs"] < 4:
         return "ghcr and ghcr_blobs need a size of at least 4Gi, in whole Gi"

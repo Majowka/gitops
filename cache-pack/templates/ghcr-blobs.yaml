@@ -37,9 +37,14 @@ data:
       fastcgi_temp_path /tmp/fastcgi;
       uwsgi_temp_path /tmp/uwsgi;
       scgi_temp_path /tmp/scgi;
+      # At most 3 uploads of at most 1 GiB at a time: that is the room cache-pack.py keeps free above MAX_KB. A refused
+      # upload is only a missed cache fill, the sidecar tries again later.
+      map $request_method $upload { PUT all; default ""; }
+      limit_conn_zone $upload zone=uploads:64k;
+      limit_conn_status 429;
       server {
         listen 5000;
-        client_max_body_size 3g;
+        client_max_body_size 1g;
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_http_version 1.1;
@@ -54,6 +59,7 @@ data:
         # write: upload session of the one repository
         location ~ ^/v2/shelf/blobs/uploads/ {
           limit_except POST PUT { deny all; }
+          limit_conn uploads 3;
           proxy_pass http://127.0.0.1:5001;
         }
         # manifests and the rest are not served: dockerd goes to ghcr.io
