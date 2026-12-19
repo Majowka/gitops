@@ -6,10 +6,17 @@
 # Usage: check-prepull-images.sh [dir]   (default apps/ai-factory/manifests; KUSTOMIZE_OUT=<file> uses a prebuilt render)
 set -euo pipefail
 dir="${1:-apps/ai-factory/manifests}"
+tmp=()
+cleanup() { [ "${#tmp[@]}" -eq 0 ] || rm -f "${tmp[@]}"; }
+trap cleanup EXIT
 out="${KUSTOMIZE_OUT:-}"
-if [ -z "$out" ]; then out="$(mktemp)"; trap 'rm -f "$out"' EXIT; kustomize build "$dir" > "$out"; fi
+if [ -z "$out" ]; then out="$(mktemp)"; tmp+=("$out"); kustomize build "$dir" > "$out"; fi
+tkdir="${TEKTON_DIR:-apps/tekton/manifests}"
 tkout="${TEKTON_OUT:-}"
-if [ -z "$tkout" ] && [ -d "${TEKTON_DIR:-apps/tekton/manifests}" ]; then tkout="$(mktemp)"; trap 'rm -f "$out" "$tkout"' EXIT; kustomize build "${TEKTON_DIR:-apps/tekton/manifests}" > "$tkout"; fi
+if [ -z "$tkout" ]; then
+  [ -d "$tkdir" ] || { echo "Tekton manifests $tkdir not found (set TEKTON_DIR or TEKTON_OUT)" >&2; exit 1; }
+  tkout="$(mktemp)"; tmp+=("$tkout"); kustomize build "$tkdir" > "$tkout"
+fi
 python3 - "$out" "$tkout" <<'PY'
 import sys, yaml
 docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
