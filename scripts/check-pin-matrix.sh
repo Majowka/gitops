@@ -2,7 +2,7 @@
 # Gate of a factory pin on the matrix step x engine (CronJob factory-pin-gate of Majowka/ai-software-factory, agents/canary/pin-gate.sh): BEFORE merge the
 # controller runs a small probe of every step (plan, implement, review, fix, ci-fix) on every engine with the candidate image and configuration of this
 # pull request and writes the commit status `factory/pin-matrix` on its head commit. This script, a step of the required check `kustomize`, waits for it:
-#   success -> pass; failure / error -> FAIL (the description names the cells); no status or pending for WAIT_S -> mode `observe`: pass with a warning,
+#   success -> pass; failure / error -> mode `observe`: warning, pass; mode `enforce`: FAIL (the description names the cells); no status or pending for WAIT_S -> mode `observe`: pass with a warning,
 #   mode `enforce`: FAIL. A pull request that does not change the pin passes at once. The label `matrix-skip` skips the gate (the pin that fixes a red one).
 # Background: 2026-12-19 review x OpenCode Go broke (asf#726) because the path had not run for 7 days; no test of the pin ran every step on every real engine.
 # Env: BASE_SHA, HEAD_SHA (head commit of the PR: where the status is), PR_NUMBER, REPO, GH_TOKEN; PIN_MATRIX_MODE (observe|enforce, default observe),
@@ -23,7 +23,10 @@ while :; do
   state="${line%%|*}"; desc="${line#*|}"
   case "$state" in
     success) echo "ok: factory/pin-matrix on $head_sha: $desc"; exit 0 ;;
-    failure|error) echo "FAIL: factory/pin-matrix on $head_sha is $state: $desc. Fix the factory first (the cells are in the log of CronJob factory-pin-gate), or label the PR matrix-skip for the pin that fixes it" >&2; exit 1 ;;
+    failure|error)
+      # pure observation (the probe of the matrix is not proven yet): a red matrix is reported, it blocks nothing
+      if [ "$mode" = observe ]; then echo "warning: factory/pin-matrix on $head_sha is $state: $desc (observation stage: not blocking)"; exit 0; fi
+      echo "FAIL: factory/pin-matrix on $head_sha is $state: $desc. Fix the factory first (the cells are in the log of CronJob factory-pin-gate), or label the PR matrix-skip for the pin that fixes it" >&2; exit 1 ;;
     pending) seen_pending=1 ;;
   esac
   now="$(date +%s)"; waited=$((now - start))
