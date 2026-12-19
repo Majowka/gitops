@@ -1,0 +1,82 @@
+# Label ai-factory/prepull-ready=true on a node once its factory-agent-prepull pod has pulled every image (all containers running).
+# The run-dispatcher (PREPULL_GATE=enforce, ai-software-factory) lets run pods onto Karpenter nodes (pool=kamil-poc) only with this
+# label, so a fresh node does not receive a run while it still pulls the 1.4 GB agent image (2026-12-19, kamil-poc-jkb4d).
+# Needs `patch` on nodes (ClusterRole below), limited by the admission policy to this one label. Merge only with Kamil's consent.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prepull-labeler
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prepull-labeler
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prepull-labeler
+subjects:
+  - kind: ServiceAccount
+    name: prepull-labeler
+    namespace: ai-factory
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prepull-labeler
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ai-factory-prepull-labeler
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ai-factory-prepull-labeler
+subjects:
+  - kind: ServiceAccount
+    name: prepull-labeler
+    namespace: ai-factory
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ai-factory-prepull-labeler
+---
+# The labeler may change only the label ai-factory/prepull-ready on a node, nothing else (taints, other labels, spec).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ai-factory-prepull-labeler-nodes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["UPDATE"]
+        resources: ["nodes"]
+  matchConditions:
+    - name: only-the-labeler
+      expression: "request.userInfo.username == 'system:serviceaccount:ai-factory:prepull-labeler'"
+  validations:
+    - expression: >-
+        object.metadata.labels.filter(k, k != 'ai-factory/prepull-ready') == oldObject.metadata.labels.filter(k, k != 'ai-factory/prepull-ready')
+        && object.spec == oldObject.spec
+      message: "prepull-labeler may only change the label ai-factory/prepull-ready"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ai-factory-prepull-labeler-nodes
+spec:
+  policyName: ai-factory-prepull-labeler-nodes
+  validationActions: [Deny]
