@@ -67,16 +67,22 @@ data:
       }
     }
   prune.sh: |
-    # Oldest blobs out once the store passes MAX_KB.
+    # Oldest blobs out once the store passes MAX_KB. Uploads in flight stay within MAX_KB (nginx: 3 x 1 GiB), so between
+    # two passes the volume only grows by what the network delivers in 5 s.
     B=/var/lib/registry/docker/registry/v2/blobs/sha256
+    U=/var/lib/registry/docker/registry/v2/repositories/shelf/_uploads
     while true; do
+      # an upload nobody has written to for 10 min is dead (the sidecar gives up after 600 s)
+      if [ -d "$U" ]; then
+        find "$U" -type f -name data -mmin +10 | while read -r f; do rm -rf "$(dirname "$f")"; done
+      fi
       # the whole volume counts (uploads in flight too), only finished blobs can be removed
       while [ -d "$B" ] && [ "$(du -sk /var/lib/registry | cut -f1)" -gt "$MAX_KB" ]; do
         f=$(find "$B" -type f -name data -exec stat -c '%Y %n' {} + | sort -n | head -1 | cut -d' ' -f2-)
         [ -n "$f" ] || break
         rm -rf "$(dirname "$f")"
       done
-      sleep 30
+      sleep 5
     done
 ---
 apiVersion: apps/v1
