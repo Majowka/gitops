@@ -137,7 +137,7 @@ spec:
           image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
           command: ["/bin/sh", "/scripts/prune.sh"]
           env:
-            - {name: MAX_KB, value: "8388608"}
+            - {name: MAX_KB, value: "@MAX_KB_GHCR_BLOBS@"}
           securityContext: *hardened
           resources:
             requests: {cpu: 5m, memory: 16Mi}

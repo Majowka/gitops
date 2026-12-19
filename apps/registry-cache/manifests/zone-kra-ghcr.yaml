@@ -46,7 +46,7 @@ data:
       log_format cache '$time_iso8601 $request_method $uri status=$status auth=$has_auth cache=$upstream_cache_status bytes=$body_bytes_sent';
       access_log /dev/stdout cache;
       access_log /logs/access.log cache;
-      proxy_cache_path /cache keys_zone=blobs:20m max_size=12g inactive=14d use_temp_path=off;
+      proxy_cache_path /cache keys_zone=blobs:20m max_size=3g inactive=14d use_temp_path=off;
       resolver 10.43.0.10 ipv6=off valid=60s;
 
       # counters for Zabbix (written by the metrics container)
@@ -160,7 +160,7 @@ spec:
             name: registry-cache-ghcr-kra
         - name: cache
           emptyDir:
-            sizeLimit: 3Gi
+            sizeLimit: 5Gi
 ---
 apiVersion: v1
 kind: Service
