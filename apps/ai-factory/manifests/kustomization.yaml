@@ -11,6 +11,7 @@ resources:
   - resourcequota-configmaps.yaml
   - https://github.com/Majowka/ai-software-factory//agents?ref=9a4c76073af0542a9cdb205410f5569484e51241
   - https://github.com/Majowka/ai-software-factory//tekton?ref=9a4c76073af0542a9cdb205410f5569484e51241
+  # Pin 9a4c760 (asf#749): an unreadable Lease llm-block-claude-api blocks claude-api for 600 s (fail-closed), re-checked after the slot wait.
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
   - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=9a4c76073af0542a9cdb205410f5569484e51241
