@@ -139,6 +139,19 @@ spec:
 
               discovery.relabel "pod_files" {
                 targets = discovery.relabel.pods.output
+                // loki.source.kubernetes set these two labels itself; the Grafana alerts (job="loki.source.kubernetes.pods")
+                // and the dashboards select on them, so the file source sets the same values
+                rule {
+                  target_label = "job"
+                  replacement  = "loki.source.kubernetes.pods"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"]
+                  separator     = "/"
+                  regex         = "([^/]+)/([^/]+)/(.+)"
+                  replacement   = "$1/$2:$3"
+                  target_label  = "instance"
+                }
                 // /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log
                 rule {
                   source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
