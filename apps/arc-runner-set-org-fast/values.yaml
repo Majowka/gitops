@@ -8,7 +8,9 @@ scaleSetLabels:
   - self-hosted
   - builder-org-fast
 minRunners: 2
-maxRunners: 10
+# 10 -> 30 (2026-12-21): 53 jobs queued behind a full pool. Requests are small (500m / 512Mi per runner,
+# +10 CPU / +10Gi for the extra 20); the 2Gi memory limit is overcommitted on the 6.5Gi LDC workers.
+maxRunners: 30
 containerMode: {}
 # Listener uses default ClusterFirst dnsPolicy so it resolves api.github.com
 # through CoreDNS like every other pod — the SERVFAIL search-domain trap that
