@@ -47,6 +47,8 @@ spec:
           # hostPath keeps log positions across pod restarts (no re-send, no free-tier quota burn)
           storagePath: /var/lib/alloy-data
           mounts:
+            # read-only /var/log: container logs are tailed from /var/log/pods (no apiserver log streams)
+            varlog: true
             extra:
               - name: alloy-data
                 mountPath: /var/lib/alloy-data
@@ -81,7 +83,8 @@ spec:
               memory: 256Mi
           configMap:
             content: |
-              // Logs of the pods scheduled on this node, tailed via the Kubernetes API.
+              // Logs of the pods scheduled on this node, tailed from the node's own files (/var/log/pods),
+              // not through the apiserver (one log stream per container went through the 3 masters).
               discovery.kubernetes "pods" {
                 role = "pod"
                 selectors {
@@ -134,8 +137,31 @@ spec:
                 }
               }
 
-              loki.source.kubernetes "pods" {
-                targets    = discovery.relabel.pods.output
+              discovery.relabel "pod_files" {
+                targets = discovery.relabel.pods.output
+                // /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+                  separator     = "/"
+                  target_label  = "__path__"
+                  replacement   = "/var/log/pods/*$1/*.log"
+                }
+              }
+
+              local.file_match "pods" {
+                path_targets = discovery.relabel.pod_files.output
+              }
+
+              loki.source.file "pods" {
+                targets       = local.file_match.pods.targets
+                forward_to    = [loki.process.cri.receiver]
+                // positions are kept in storagePath (hostPath); a file seen for the first time is read from its end
+                tail_from_end = true
+              }
+
+              // containerd (CRI) line format: timestamp, stream, flags, message
+              loki.process "cri" {
+                stage.cri {}
                 forward_to = [loki.process.filter.receiver]
               }
 
