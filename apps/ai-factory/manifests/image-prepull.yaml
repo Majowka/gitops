@@ -89,7 +89,7 @@ spec:
             seccompProfile:
               type: RuntimeDefault
         - name: prepull-busybox
-          image: cgr.dev/chainguard/busybox@sha256:19f02276bf8dbdd62f069b922f10c65262cc34b710eea26ff928129a736be791
+          image: cgr.dev/chainguard/busybox@sha256:582144840f2aa2fb7462e7e9c9cd61850bf2d1fd2f2b5c4a1f96728e02617f79
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "while :; do sleep 3600; done"]
           resources:
