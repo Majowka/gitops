@@ -22,9 +22,7 @@ spec:
           repository: ghcr.io/skyhook-io/radar
           # Przypięte do wersji. Digest nie wejdzie: chart składa image jako repo:tag i
           # robi semverCompare na tagu, więc "1.23.1@sha256:..." wywala render.
-          # Digest 1.23.1 (index) do weryfikacji:
-          # sha256:2d32004cdf0674ba9dd0590ff904eb6e4ccc9a725f4fb605ef208de2bd428bd9
-          tag: "1.23.1"
+          tag: "1.24.1"
         replicaCount: 1
         # bez auth Radar odrzuca obce hosty; dopuszczamy tylko adres z mostka Tailscale (apps/radar-ts)
         allowedHosts:
