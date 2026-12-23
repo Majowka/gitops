@@ -8,7 +8,7 @@ Generated per zone: apps/registry-cache{,-gcr,-mcr}/manifests/zone-<z>.yaml (Doc
 apps/registry-cache/manifests/zone-<z>-ghcr.yaml (ghcr.io proxy for containerd), zone-<z>-ghcr-blobs.yaml (ghcr.io
 layer store for the runners' dockerd and buildkit), apps/apt-cache/manifests/zone-<z>.yaml (apt),
 apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache), zone-<z>-ecr.yaml (public.ecr.aws), zone-<z>-pypi.yaml (PyPI, proxpi),
-zone-<z>-npm.yaml (npm, Verdaccio), zone-<z>-toolcache.yaml (setup-* tool cache) and its shared
+zone-<z>-npm.yaml (npm, Verdaccio), zone-<z>-go.yaml (Go modules, Athens), zone-<z>-toolcache.yaml (setup-* tool cache) and its shared
 toolcache-config.yaml. Also checks that the apt
 watchdog and the Karpenter cloud-init know every zone.
 """
@@ -34,6 +34,7 @@ COMPONENTS = {
     "actions_cache": ("actions-cache.yaml", "apps/registry-cache/manifests/zone-{z}-actions-cache.yaml", "actions_cache"),
     "pypi": ("pypi.yaml", "apps/registry-cache/manifests/zone-{z}-pypi.yaml", "pypi"),
     "npm": ("npm.yaml", "apps/registry-cache/manifests/zone-{z}-npm.yaml", "npm"),
+    "go": ("go.yaml", "apps/registry-cache/manifests/zone-{z}-go.yaml", "go"),
     "toolcache": ("toolcache.yaml", "apps/registry-cache/manifests/zone-{z}-toolcache.yaml", "toolcache"),
 }
 TOOLCACHE_CONFIG = "apps/registry-cache/manifests/toolcache-config.yaml"
