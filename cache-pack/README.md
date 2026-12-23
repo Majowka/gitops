@@ -42,7 +42,7 @@ the zone label from the zone-labeler (ans_playbooks `roles/arc_setup/tasks/regis
 
 - Sysclay Docker Hub, gcr and MCR are the older base Deployments (`registry-cache*.yaml`, `legacy_hub_gcr_mcr`);
   its apt file still carries the `apt-cache-vrtx` alias.
-- PyPI/npm: the `builder-org-fast` runners (no init container) do not get the hook yet. A job that sets its own
-  PIP_INDEX_URL / NPM_CONFIG_REGISTRY in `env:` keeps it.
+- PyPI/npm/Go: the `builder-org-fast` runners (no init container) do not get the hook yet. A job that sets its own
+  PIP_INDEX_URL / NPM_CONFIG_REGISTRY / GOPROXY in `env:` keeps it; GOPRIVATE/GONOPROXY keep private modules off the proxy.
 - Not cached yet: quay.io, registry.k8s.io, registry.access.redhat.com, cgr.dev, public.ecr.aws,
   GitHub release downloads other than the setup-* tool versions in `toolcache/want.json`.

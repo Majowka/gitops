@@ -173,8 +173,8 @@ def cross_checks(cfg):
     if 'registry-cache-ghcr-${ZONE}-blobs' not in runners:
         errors.append("arc-runner-set-org: ghcr blob store is not chosen by ${ZONE}")
     if "ACTIONS_RUNNER_HOOK_JOB_STARTED" not in runners or 'pypi-cache-${ZONE}' not in runners \
-            or 'npm-cache-${ZONE}' not in runners:
-        errors.append("arc-runner-set-org: job-started hook for the zone's PyPI/npm caches missing")
+            or 'npm-cache-${ZONE}' not in runners or 'go-cache-${ZONE}' not in runners:
+        errors.append("arc-runner-set-org: job-started hook for the zone's PyPI/npm/Go caches missing")
     return errors
 
 
