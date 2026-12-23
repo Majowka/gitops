@@ -168,13 +168,20 @@ spec:
               loki.source.file "pods" {
                 targets       = local.file_match.pods.targets
                 forward_to    = [loki.process.cri.receiver]
-                // positions are kept in storagePath (hostPath); a file seen for the first time is read from its end
-                tail_from_end = true
+                // positions are kept in storagePath (hostPath). A file seen for the first time is read from its START:
+                // a new pod's log file is discovered a few seconds after it appears, so tail_from_end = true would drop its first lines
+                // (all of them for a short-lived factory/arc pod). Cost: once, at the switchover, the files kept by the kubelet
+                // rotation are read once from the start (see the PR description).
+                tail_from_end = false
               }
 
               // containerd (CRI) line format: timestamp, stream, flags, message
               loki.process "cri" {
                 stage.cri {}
+                // loki.source.file adds a `filename` label (a new value per container restart); loki.source.kubernetes never had it
+                stage.label_drop {
+                  values = ["filename"]
+                }
                 forward_to = [loki.process.filter.receiver]
               }
 
