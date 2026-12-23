@@ -115,6 +115,15 @@ spec:
         runAsUser: 10001
         seccompProfile:
           type: RuntimeDefault
+      # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
       containers:
         - name: collector
           image: otel/opentelemetry-collector-contrib:0.167.0
