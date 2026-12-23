@@ -5,6 +5,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: ai-factory
+# factory refs below: asf 7b08fef (asf#824 ci-fix quota resume on free, asf#823 pin-gate time limits)
 resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
