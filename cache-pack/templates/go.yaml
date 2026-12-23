@@ -48,9 +48,9 @@ spec:
             - {name: ATHENS_PORT, value: ":3000"}
             - {name: ATHENS_STORAGE_TYPE, value: disk}
             - {name: ATHENS_DISK_STORAGE_ROOT, value: /storage}
-            # How Athens' own `go mod download` reaches upstream: the public proxy first, git only when it has no
+            # Entries are separated by `;` (a `,` would glue them into one value). How Athens' own `go mod download` reaches upstream: the public proxy first, git only when it has no
             # such module. The default (direct) would clone every repository from its host.
-            - {name: ATHENS_GO_BINARY_ENV_VARS, value: "GOPROXY=https://proxy.golang.org|direct,GOSUMDB=sum.golang.org"}
+            - {name: ATHENS_GO_BINARY_ENV_VARS, value: "GOPROXY=https://proxy.golang.org|direct;GOSUMDB=sum.golang.org"}
             - {name: ATHENS_LOG_LEVEL, value: info}
             - {name: HOME, value: /tmp}
           ports:
