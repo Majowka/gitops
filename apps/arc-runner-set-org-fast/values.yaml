@@ -46,6 +46,24 @@ listenerTemplate:
 template:
   spec:
     serviceAccountName: arc-runner
+    # Preferuj stale wezly LDC/Sysclay (jak builder-org, gitops#841); KRA (Karpenter, HDD) tylko jako przepelnienie.
+    # Bezczynne runnery minRunners (2) nie przypinaja wtedy wezlow Karpentera, wiec WhenEmpty moze je zdjac.
+    # Nie uzywac karpenter.sh/nodepool DoesNotExist dla runnerow (patrz apps/arc-runner-set-org).
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values: ["ldc", "sysclay"]
+          - weight: 50
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values: ["ldc"]
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
