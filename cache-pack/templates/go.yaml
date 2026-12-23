@@ -76,9 +76,11 @@ spec:
         - name: storage
           emptyDir:
             sizeLimit: @SIZE_GO@
+        # Athens fetches every module into its own athens* dir under /tmp (GOPATH, GOCACHE, go mod download) and removes it
+        # after saving to /storage (measured: ~1 MB left after three large modules). Room for several parallel fetches.
         - name: tmp
           emptyDir:
-            sizeLimit: 1Gi
+            sizeLimit: 2Gi
 ---
 apiVersion: v1
 kind: Service

@@ -17,7 +17,7 @@ across the VPN to another DC. When the local cache does not answer, the client g
 | actions_cache | GitHub Actions cache (actions/cache, setup-* `cache:`) | patched runner (Majowka/arc-runner `run-with-cache.sh`), only while `/health` answers | `apps/registry-cache/manifests/zone-<z>-actions-cache.yaml` |
 | pypi | pypi.org, files.pythonhosted.org (proxpi) | pip and uv in jobs on the host and in `container:` (PIP_INDEX_URL, UV_DEFAULT_INDEX from the runner's job-started hook via GITHUB_ENV, only while `/health` answers) | `apps/registry-cache/manifests/zone-<z>-pypi.yaml` |
 | npm | registry.npmjs.org (Verdaccio, read-only) | npm/pnpm in jobs on the host and in `container:` (NPM_CONFIG_REGISTRY, same hook, only while `/-/ping` answers) | `apps/registry-cache/manifests/zone-<z>-npm.yaml` |
-| go | proxy.golang.org (Athens, disk storage) | `go` in jobs on the host and in `container:` (GOPROXY with `\|` fallbacks, same hook, only while `/healthz` answers) | `apps/registry-cache/manifests/zone-<z>-go.yaml` |
+| go | proxy.golang.org (Athens, disk storage) | **deployed, not used yet** (the job-started hook is a follow-up PR); planned: `go` in jobs on the host and in `container:` (GOPROXY with `\|` fallbacks, same hook, only while `/healthz` answers) | `apps/registry-cache/manifests/zone-<z>-go.yaml` |
 | toolcache | actions/python-versions, node-versions, go.dev (versions in `cache-pack/toolcache/want.json`, sha256 checked) | runner init `init-toolcache` unpacks what the node's tool cache lacks (read only) | `apps/registry-cache/manifests/zone-<z>-toolcache.yaml` |
 
 Plus, outside this repository: node mirrors in ans_inventory `group_vars/all/cache_pack.yml` (same ClusterIPs) and
@@ -44,5 +44,5 @@ the zone label from the zone-labeler (ans_playbooks `roles/arc_setup/tasks/regis
   its apt file still carries the `apt-cache-vrtx` alias.
 - PyPI/npm: the `builder-org-fast` runners (no init container) do not get the hook yet. A job that sets its own
   PIP_INDEX_URL / NPM_CONFIG_REGISTRY in `env:` keeps it.
-- Not cached yet: quay.io, registry.k8s.io, registry.access.redhat.com, cgr.dev, public.ecr.aws,
-  GitHub release downloads other than the setup-* tool versions in `toolcache/want.json`.
+- Not cached yet: quay.io, registry.k8s.io, registry.access.redhat.com, cgr.dev, public.ecr.aws, Go modules (the proxy
+  runs but no runner points at it yet), GitHub release downloads other than the setup-* tool versions in `toolcache/want.json`.
