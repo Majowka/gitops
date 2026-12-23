@@ -29,6 +29,11 @@ spec:
             - key: node-role.kubernetes.io/control-plane
               operator: Exists
               effect: NoSchedule
+            # kamil-karpenter-host (provider Karpentera) ma taint dedicated=karpenter; bez tego brak logow kontrolera w Loki.
+            - key: dedicated
+              operator: Equal
+              value: karpenter
+              effect: NoSchedule
           volumes:
             extra:
               - name: alloy-data
