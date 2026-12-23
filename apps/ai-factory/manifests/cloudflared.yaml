@@ -26,6 +26,14 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       affinity:
+        nodeAffinity:
+          # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
         # One replica per node (host network: the metrics port is taken on the node).
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
