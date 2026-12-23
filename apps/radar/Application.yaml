@@ -24,6 +24,15 @@ spec:
           # robi semverCompare na tagu, więc "1.23.1@sha256:..." wywala render.
           tag: "1.24.1"
         replicaCount: 1
+        # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie (jak apps/radar-ts).
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: karpenter.sh/nodepool
+                      operator: DoesNotExist
         # bez auth Radar odrzuca obce hosty; dopuszczamy tylko adres z mostka Tailscale (apps/radar-ts)
         allowedHosts:
           - radar.tail07246.ts.net
