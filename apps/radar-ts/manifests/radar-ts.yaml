@@ -74,6 +74,15 @@ spec:
         app: radar-ts
     spec:
       serviceAccountName: radar-ts
+      # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
       containers:
         - name: tailscale
           image: tailscale/tailscale:v1.106.6
