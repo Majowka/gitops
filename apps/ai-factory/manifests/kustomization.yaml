@@ -1,6 +1,6 @@
 # AI Software Factory (Majowka/ai-software-factory): Tekton pipelines that turn GitHub issues and comments into
 # pull requests, with OpenCode (OpenCode Go) and Claude Code as agent engines. Needs apps/tekton.
-# Bump: change the ref of both remote bases together; the agent image tag is the commit SHA built by the
+# Bump: change the ref of the remote bases AND the ai-factory/pin-ref annotation of run-dispatcher (patches below) together; the agent image tag is the commit SHA built by the
 # agent-image workflow of that repo (only commits that touch agents/Dockerfile produce a new image).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -30,6 +30,23 @@ images:
 configurations:
   - tekton-images.yaml
 patches:
+  # run-dispatcher sources its scripts from the ConfigMaps agent-config/agent-config-ops once, at container start, and those ConfigMaps have no
+  # name hash, so a pin of the factory changed the scripts but not the pod (24.12: the new free_egress_select would have waited for a restart).
+  # The ref in the pod template makes every pin roll the Deployment through Argo CD. Bump it together with the ?ref= of the bases
+  # (scripts/check-factory-pin.sh fails when they differ).
+  - target:
+      kind: Deployment
+      name: run-dispatcher
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: run-dispatcher
+      spec:
+        template:
+          metadata:
+            annotations:
+              ai-factory/pin-ref: "a04ae02ae12ac066b02aac5c402bd6854f093022"
   # run-dispatcher (dispatch + reconcile containers) only on the k3s nodes of LDC and Sysclay (label topology.kubernetes.io/zone). 2026-12-19 16:16Z: the pod
   # moved to a Karpenter node of KRA (kamil-poc-*), which went NotReady with 6 others; no run started (14 Pending). The dispatcher is the
   # one component every run depends on, so it must not sit on autoscaled PoC nodes. `test` op: fail the build if the container list changes.
