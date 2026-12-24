@@ -22,7 +22,7 @@ spec:
           type: daemonset
           # Zmiana Secretu grafana-cloud-alloy (tokeny per klaster, rotacja) = rolling restart podow (Stakater Reloader)
           extraAnnotations:
-            secret.reloader.stakater.com/reload: "grafana-cloud-alloy"
+            secret.reloader.stakater.com/reload: "grafana-cloud-alloy,loki-own-alloy"
           tolerations:
             - key: CriticalAddonsOnly
               operator: Exists
@@ -77,6 +77,21 @@ spec:
                 secretKeyRef:
                   name: grafana-cloud-alloy
                   key: ALLOY_TOKEN
+            - name: LOKI_OWN_URL
+              valueFrom:
+                secretKeyRef:
+                  name: loki-own-alloy
+                  key: LOKI_OWN_URL
+            - name: LOKI_OWN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: loki-own-alloy
+                  key: LOKI_OWN_USER
+            - name: LOKI_OWN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: loki-own-alloy
+                  key: LOKI_OWN_PASSWORD
           resources:
             requests:
               cpu: 20m
@@ -183,7 +198,7 @@ spec:
                   burst = 4000
                   drop  = true
                 }
-                forward_to = [loki.write.grafana_cloud.receiver]
+                forward_to = [loki.write.grafana_cloud.receiver, loki.write.own.receiver]
               }
 
               loki.write "grafana_cloud" {
@@ -195,6 +210,20 @@ spec:
                   basic_auth {
                     username = sys.env("LOKI_USER")
                     password = sys.env("ALLOY_TOKEN")
+                  }
+                }
+              }
+
+              // Zapis rownolegly do wlasnego Lokiego (loki-sysclay, Majowka/infrastructure#2453); secret loki-own-alloy
+              loki.write "own" {
+                external_labels = {
+                  cluster = "k3s",
+                }
+                endpoint {
+                  url = sys.env("LOKI_OWN_URL") + "/loki/api/v1/push"
+                  basic_auth {
+                    username = sys.env("LOKI_OWN_USER")
+                    password = sys.env("LOKI_OWN_PASSWORD")
                   }
                 }
               }
