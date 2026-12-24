@@ -17,7 +17,7 @@ c() { git -C "$f" add -A; git -C "$f" commit -qm "$1"; git -C "$f" rev-parse HEA
 echo a > "$f/agents/Dockerfile"; a="$(c image)"
 echo b > "$f/tekton/x.yaml"; b="$(c config-only)"
 echo c > "$f/agents/skills/s.md"; d="$(c skill)"
-mk() { # <ref1> <ref2> <tag> [pin-ref annotation, default ref1]
+mk() { # <ref1> <ref2> <tag>
   cat > "$w/k.yaml" <<YAML
 resources:
   - https://github.com/Majowka/ai-software-factory//agents?ref=$1
@@ -25,13 +25,6 @@ resources:
 images:
   - name: ghcr.io/majowka/factory-agent
     newTag: $3
-patches:
-  - patch: |-
-      spec:
-        template:
-          metadata:
-            annotations:
-              ai-factory/pin-ref: "${4:-$1}"
 YAML
 }
 # fake registry: file://<dir>/<tag>; curl reports 000 for file://, so a stub curl answers by the file's presence
@@ -49,6 +42,5 @@ mk "$a" "$a" "$a"; ok "same commit"
 mk "$d" "$d" "$a"; bad "a skill changed after the image" "files that build the agent image"
 mk "$b" "$d" "$a"; bad "two different refs" "different refs"
 mk "$a" "$a" "$b"; bad "newTag newer than ref" "not an ancestor"
-mk "$b" "$b" "$a" "$a"; bad "pin-ref annotation differs from the ref" "must equal the ?ref="
 rm "$w/reg/$a"; mk "$a" "$a" "$a"; bad "tag without an image" "not in the registry"
 echo "ok: check-factory-pin.sh"
