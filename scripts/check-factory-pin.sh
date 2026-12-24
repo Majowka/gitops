@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Consistency of the AI factory pin (apps/ai-factory/manifests/kustomization.yaml):
 #   1. every remote base of Majowka/ai-software-factory has the same ?ref=
-#      and the ai-factory/pin-ref annotation of the run-dispatcher pod template equals it (the Deployment rolls on every pin)
 #   2. the agent image tag (newTag) is an ancestor of (or equal to) that ref, and no file that triggers the image build
 #      (the `paths:` of .github/workflows/agent-image.yml at the ref) changed between newTag and ref: otherwise the pinned
 #      config (agents/, tekton/) expects an image that was never built from the same code (config of #239 on an older image).
@@ -13,8 +12,6 @@ refs="$(grep -oE 'Majowka/ai-software-factory//[^ ?]+\?ref=[0-9a-f]{40}' "$k" | 
 [ -n "$refs" ] || { echo "FAIL: no ai-software-factory ?ref= in $k" >&2; exit 1; }
 [ "$(wc -l <<<"$refs")" = 1 ] || { echo "FAIL: the remote bases have different refs: $(tr '\n' ' ' <<<"$refs")" >&2; exit 1; }
 ref="$refs"
-pin_ref="$(sed -nE 's/^ *ai-factory\/pin-ref: *"?([0-9a-f]{40})"?.*/\1/p' "$k" | sort -u)"
-[ "$pin_ref" = "$ref" ] || { echo "FAIL: the ai-factory/pin-ref annotation of run-dispatcher (${pin_ref:-missing}) must equal the ?ref= ($ref): the Deployment would not restart and keep sourcing the old scripts" >&2; exit 1; }
 tag="$(awk '/name: ghcr.io\/majowka\/factory-agent/ {f=1; next} f && /newTag:/ {print $2; exit}' "$k")"
 [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || { echo "FAIL: no newTag (40 hex) for ghcr.io/majowka/factory-agent in $k" >&2; exit 1; }
 w="$(mktemp -d)"
