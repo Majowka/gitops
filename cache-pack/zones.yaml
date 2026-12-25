@@ -13,7 +13,7 @@
 #   components  default all; legacy_hub_gcr_mcr: the zone's Docker Hub, gcr and MCR caches are the older base
 #               Deployments of apps/registry-cache* (Sysclay), only ghcr and apt are generated
 defaults:
-  sizes: {hub: 10Gi, gcr: 10Gi, mcr: 10Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 15Gi, pypi: 8Gi, npm: 5Gi, toolcache: 4Gi, ecr: 8Gi}
+  sizes: {hub: 10Gi, gcr: 10Gi, mcr: 10Gi, ghcr: 15Gi, ghcr_blobs: 12Gi, apt: 3Gi, actions_cache: 15Gi, pypi: 8Gi, npm: 5Gi, go: 5Gi, toolcache: 4Gi, ecr: 8Gi}
 
 zones:
   ldc:
@@ -41,4 +41,4 @@ zones:
     skip: [actions_cache]
     # kamil-worker: ~34 GiB disk (~7 GiB OS + images, measured 2026-12-19). The ghcr layer store prunes down to half
     # of its limit here (3 GiB free for uploads), so finished data stays at ~22 Gi although the limits add up to 25 Gi.
-    sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 5Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, toolcache: 1Gi, ecr: 1Gi}
+    sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 5Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, go: 1Gi, toolcache: 1Gi, ecr: 1Gi}
