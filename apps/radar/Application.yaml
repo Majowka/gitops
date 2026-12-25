@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: ghcr.io/skyhook-io/charts
     chart: radar
-    targetRevision: "1.24.1"
+    targetRevision: "1.25.0"
     helm:
       values: |
         image:
