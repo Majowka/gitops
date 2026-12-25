@@ -49,6 +49,18 @@ listenerTemplate:
 template:
   spec:
     serviceAccountName: arc-runner
+    # Miekka preferencja: runnery org na Sysclay (KRA HDD/QNAP ma fsync 100-200 ms i IO stall 50-58%, real-integration tam
+    # dobija do limitu 40 min). Tylko preferencja: gdy Sysclay nie ma miejsca, runner idzie dalej (LDC, KRA/Karpenter).
+    # LDC celowo bez preferencji: workery na pve02 maja za malo RAM (przydzial 36 GiB na 31 GiB fizycznych, swap).
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: topology.kubernetes.io/zone
+                  operator: In
+                  values: [sysclay]
     topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: kubernetes.io/hostname
