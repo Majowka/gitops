@@ -32,6 +32,15 @@ containerMode: {}
 # on an LDC node), so the constraint was never load-bearing.
 listenerTemplate:
   spec:
+    # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie.
+    affinity:
+      nodeAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: karpenter.sh/nodepool
+                  operator: DoesNotExist
     containers:
       - name: listener
 template:

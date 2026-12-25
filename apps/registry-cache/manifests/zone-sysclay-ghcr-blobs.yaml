@@ -135,7 +135,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: nginx
-          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
           command: ["nginx", "-g", "daemon off;"]
           ports:
             - {containerPort: 5000, name: registry}
@@ -154,7 +154,7 @@ spec:
             - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
             - {name: tmp, mountPath: /tmp}
         - name: registry
-          image: registry:3@sha256:478f5cb50b0be69cec368703677c25cfc92f69b47dc35ad0d79f797f461f00d2
+          image: registry:3@sha256:5632e29d4a6e320ed59c1a137df0eb5180f5902d27f737f7ff0e337b5c4efa04
           env:
             - {name: OTEL_TRACES_EXPORTER, value: none}
           securityContext: *hardened
@@ -165,7 +165,7 @@ spec:
             - {name: config, mountPath: /etc/distribution/config.yml, subPath: config.yml}
             - {name: data, mountPath: /var/lib/registry}
         - name: prune
-          image: nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
+          image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
           command: ["/bin/sh", "/scripts/prune.sh"]
           env:
             - {name: MAX_KB, value: "8388608"}
