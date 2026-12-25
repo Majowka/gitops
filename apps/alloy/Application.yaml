@@ -198,7 +198,16 @@ spec:
                   burst = 4000
                   drop  = true
                 }
-                forward_to = [loki.write.grafana_cloud.receiver, loki.write.own.receiver]
+                forward_to = [loki.process.cloud_only.receiver, loki.write.own.receiver]
+              }
+
+              // CoreDNS query log (~2,6 GB/d) goes only to the own Loki: Grafana Cloud free has a hard 50 GB/month cap
+              loki.process "cloud_only" {
+                stage.match {
+                  selector = `{namespace="kube-system", container="coredns"}`
+                  action   = "drop"
+                }
+                forward_to = [loki.write.grafana_cloud.receiver]
               }
 
               loki.write "grafana_cloud" {
