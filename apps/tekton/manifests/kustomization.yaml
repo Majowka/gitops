@@ -43,6 +43,15 @@ patches:
         value:
           key: karpenter.sh/nodepool
           operator: DoesNotExist
+      - op: add
+        path: /spec/template/spec/affinity/nodeAffinity/preferredDuringSchedulingIgnoredDuringExecution
+        value:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: NotIn
+                  values: [k3s-worker4, k3s-worker5, k3s-worker6]
   - target:
       kind: Deployment
       namespace: tekton-pipelines
@@ -57,3 +66,10 @@ patches:
                 - matchExpressions:
                     - key: karpenter.sh/nodepool
                       operator: DoesNotExist
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: NotIn
+                      values: [k3s-worker4, k3s-worker5, k3s-worker6]

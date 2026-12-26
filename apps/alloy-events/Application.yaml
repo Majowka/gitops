@@ -37,6 +37,13 @@ spec:
                   - matchExpressions:
                       - key: karpenter.sh/nodepool
                         operator: DoesNotExist
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: NotIn
+                        values: [k3s-worker4, k3s-worker5, k3s-worker6]
           extraAnnotations:
             secret.reloader.stakater.com/reload: "grafana-cloud-alloy"
         # Najmniejsze uprawnienia: domyslna ClusterRole chartu daje cluster-wide get/list/watch m.in. na secrets

@@ -30,6 +30,9 @@ spec:
               matchExpressions:
                 - key: karpenter.sh/nodepool
                   operator: DoesNotExist
+                - key: kubernetes.io/hostname
+                  operator: NotIn
+                  values: [k3s-worker4, k3s-worker5, k3s-worker6]
         configs:
           params:
             # TLS kończy ts-bridge, argocd-server dostaje plain HTTP.
