@@ -31,3 +31,45 @@ patches:
           operator: NotIn
           values:
             - kamil-poc
+  # Same for the other control-plane Deployments (they hold old KRA nodes and count toward the 25-node limit).
+  # Uses the Karpenter nodepool label (present on every kamil-poc node, absent elsewhere).
+  - target:
+      kind: Deployment
+      namespace: tekton-pipelines
+      name: tekton-pipelines-controller|tekton-events-controller|tekton-triggers-controller
+    patch: |-
+      - op: add
+        path: /spec/template/spec/affinity/nodeAffinity/requiredDuringSchedulingIgnoredDuringExecution/nodeSelectorTerms/0/matchExpressions/-
+        value:
+          key: karpenter.sh/nodepool
+          operator: DoesNotExist
+      - op: add
+        path: /spec/template/spec/affinity/nodeAffinity/preferredDuringSchedulingIgnoredDuringExecution
+        value:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: NotIn
+                  values: [k3s-worker4, k3s-worker5, k3s-worker6]
+  - target:
+      kind: Deployment
+      namespace: tekton-pipelines
+      name: tekton-triggers-webhook|tekton-triggers-core-interceptors
+    patch: |-
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: karpenter.sh/nodepool
+                      operator: DoesNotExist
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: NotIn
+                      values: [k3s-worker4, k3s-worker5, k3s-worker6]
