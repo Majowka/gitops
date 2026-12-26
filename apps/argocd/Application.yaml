@@ -23,6 +23,13 @@ spec:
       values: |
         global:
           domain: "argocd.tail07246.ts.net"
+          # Pody kontrolne nie na węzłach Karpentera (KRA): trzymają je przy życiu i liczą się do limitu 25 węzłów.
+          affinity:
+            nodeAffinity:
+              type: hard
+              matchExpressions:
+                - key: karpenter.sh/nodepool
+                  operator: DoesNotExist
         configs:
           params:
             # TLS kończy ts-bridge, argocd-server dostaje plain HTTP.

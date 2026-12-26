@@ -223,6 +223,14 @@ spec:
         majowka.me/script-rev: "zones-sysclay-ldc-kra"
     spec:
       serviceAccountName: apt-cache-watchdog
+      # Nie na węzłach Karpentera (KRA): pod kontrolny blokowałby konsolidację.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
       securityContext:
         runAsNonRoot: true
         seccompProfile:

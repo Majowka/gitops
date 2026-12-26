@@ -154,6 +154,13 @@ spec:
       # Hard anti-affinity by the shared app label keeps the two proxy
       # pods on separate nodes regardless of which Deployment owns them.
       affinity:
+        # Nie na węzłach Karpentera (KRA): pod kontrolny blokowałby konsolidację.
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:
@@ -289,6 +296,13 @@ spec:
         runAsGroup: 1995
         fsGroup: 1995
       affinity:
+        # Nie na węzłach Karpentera (KRA): pod kontrolny blokowałby konsolidację.
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector:

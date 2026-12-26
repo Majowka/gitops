@@ -29,6 +29,14 @@ spec:
           replicas: 1
           updateStrategy:
             type: Recreate
+          # Nie na węzłach Karpentera (KRA): pod kontrolny blokowałby konsolidację i liczył się do limitu 25 węzłów.
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: karpenter.sh/nodepool
+                        operator: DoesNotExist
           extraAnnotations:
             secret.reloader.stakater.com/reload: "grafana-cloud-alloy"
         # Najmniejsze uprawnienia: domyslna ClusterRole chartu daje cluster-wide get/list/watch m.in. na secrets

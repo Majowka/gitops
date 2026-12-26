@@ -25,6 +25,14 @@ spec:
           - persistentvolumeclaims
         # Never ship Secrets/ConfigMaps data; metric labels are not exported.
         metricLabelsAllowlist: []
+        # Nie na węzłach Karpentera (KRA): pod kontrolny blokowałby konsolidację i liczył się do limitu 25 węzłów.
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: karpenter.sh/nodepool
+                      operator: DoesNotExist
         resources:
           requests:
             cpu: 20m
