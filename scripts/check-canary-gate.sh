@@ -7,7 +7,9 @@
 set -euo pipefail
 k=apps/ai-factory/manifests/kustomization.yaml
 base="${BASE_SHA:?BASE_SHA}"
-pin_changed="$(git diff "$base" HEAD -U0 -- "$k" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:)' || true)"
+# a failed diff (base object not fetched) must not read as "no pin change": the gate fails instead of passing what it never examined
+diff_out="$(git diff "$base"...HEAD -U0 -- "$k")" || { echo "FAIL: git diff $base...HEAD failed: the pin change cannot be examined" >&2; exit 1; }
+pin_changed="$(printf '%s\n' "$diff_out" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:)' || true)"
 [ -n "$pin_changed" ] || { echo "ok: the PR does not change the factory pin, no canary gate"; exit 0; }
 labels="$(gh api "repos/${REPO:?REPO}/issues/${PR_NUMBER:?PR_NUMBER}" --jq '[.labels[].name] | join(" ")' 2>/dev/null || { echo "warning: could not read the labels of the PR, canary-skip not honoured" >&2; true; })"
 case " $labels " in *" canary-skip "*) echo "ok: label canary-skip, the canary gate is skipped"; exit 0 ;; esac

@@ -36,4 +36,14 @@ STATE=failure run >/dev/null && fail "newTag-only bump after a failed canary pas
 git -C "$r" reset -q --hard "$base"; sed -i 's/^  - newTag:/- newTag:/' "$k"; git -C "$r" commit -qam style
 sed -i "s/b\{40\}/$(printf 'e%.0s' {1..40})/" "$k"; git -C "$r" commit -qam tag2
 STATE=failure run >/dev/null && fail "bump of an unindented '- newTag:' after a failed canary passed"
+# diverged history: the base side advanced with a pin change that the PR branch does not have; `base..HEAD` would read it as a revert
+# of the PR, `base...HEAD` (merge-base) must not
+git -C "$r" reset -q --hard "$base"; side="$(git -C "$r" rev-parse --abbrev-ref HEAD)"
+echo z >> "$r/other.txt"; git -C "$r" commit -qam side-other
+git -C "$r" switch -q -c main-advanced "$base"
+sed -i "s/a\{40\}/$(printf 'f%.0s' {1..40})/" "$k"; git -C "$r" commit -qam pin-on-main
+base="$(git -C "$r" rev-parse HEAD)"; git -C "$r" switch -q "$side"
+STATE=failure run >/dev/null || fail "diverged base: a PR that does not change the pin was gated"
+sed -i "s/b\{40\}/$(printf '1%.0s' {1..40})/" "$k"; git -C "$r" commit -qam real-bump
+STATE=failure run >/dev/null && fail "diverged base: a real pin change after a failed canary passed"
 echo "ok: check-canary-gate.sh"
