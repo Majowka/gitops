@@ -162,12 +162,18 @@ template:
         restartPolicy: Always
         securityContext:
           privileged: true
-        # Resource sizing copied verbatim from arc-runner-set-org (same
-        # source profiling, same container split) — see that file's
-        # comments for the full rationale. Do not recompute.
+        # Resource sizing copied from arc-runner-set-org (same source
+        # profiling, same container split) — see that file's comments for
+        # the full rationale — EXCEPT the CPU request, lowered 2000m -> 1900m
+        # for this AKS pool only. Reason (measured 2026-12-26): D8as_v5 has
+        # 7820m allocatable and DaemonSets request 420m, so 3 runner pods of
+        # 2500m (runner 500m + dind 2000m) = 7920m do not fit (short by
+        # 100m) and only 2 land per node. With 1900m: 3 x 2400m + 420m =
+        # 7620m, so 3 fit (the original 2026-09-30 sizing intent). No CPU
+        # limit is set, so this is only a scheduling weight, not a cap.
         resources:
           requests:
-            cpu: "2000m"
+            cpu: "1900m"
             memory: "1500Mi"
           limits:
             memory: "1500Mi"
