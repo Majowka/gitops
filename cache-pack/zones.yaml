@@ -57,4 +57,6 @@ zones:
       tolerations:
         - {key: dedicated, operator: Equal, value: cache, effect: NoSchedule}
     ips: {hub: 10.0.250.11, gcr: 10.0.250.12, mcr: 10.0.250.13, ghcr: 10.0.250.14, ecr: 10.0.250.15}
-    skip: [actions_cache]
+    # ghcr (nginx proxy) skipped: it hardcodes the k3s resolver and pod CIDR and has no consumer here (AKS nodes
+    # take no containerd mirrors); runners use the ghcr_blobs store.
+    skip: [actions_cache, ghcr]
