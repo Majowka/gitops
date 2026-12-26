@@ -75,18 +75,6 @@ spec:
                 secretKeyRef:
                   name: grafana-cloud-alloy-metrics
                   key: ALLOY_METRICS_TOKEN
-            - name: PROM_OWN_URL
-              valueFrom:
-                secretKeyRef:
-                  name: mimir-own-alloy-metrics
-                  key: PROM_OWN_URL
-                  optional: true
-            - name: PROM_OWN_USER
-              valueFrom:
-                secretKeyRef:
-                  name: mimir-own-alloy-metrics
-                  key: PROM_OWN_USER
-                  optional: true
             - name: PROM_OWN_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -434,12 +422,11 @@ spec:
                   cluster = "k3s",
                 }
                 endpoint {
-                  // coalesce skips empty strings from missing optional Secret env vars (Alloy stdlib).
-                  // Missing Secret must not stop the existing Grafana Cloud pipeline.
-                  url = coalesce(sys.env("PROM_OWN_URL"), "http://127.0.0.1:9") + "/api/v1/push"
+                  // Public URL and username stay valid if the optional password Secret disappears.
+                  url = "https://loki.majowka.me/api/v1/push"
                   basic_auth {
-                    username = coalesce(sys.env("PROM_OWN_USER"), "unconfigured")
-                    password = coalesce(sys.env("PROM_OWN_PASSWORD"), "unconfigured")
+                    username = "alloy-metrics"
+                    password = sys.env("PROM_OWN_PASSWORD")
                   }
                 }
               }
