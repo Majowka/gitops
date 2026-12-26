@@ -80,16 +80,19 @@ spec:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_URL
+                  optional: true
             - name: PROM_OWN_USER
               valueFrom:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_USER
+                  optional: true
             - name: PROM_OWN_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_PASSWORD
+                  optional: true
           # OTLP from the node's Beyla (apps/beyla-netflow)
           extraPorts:
             - name: otlp-http
@@ -431,10 +434,11 @@ spec:
                   cluster = "k3s",
                 }
                 endpoint {
-                  url = sys.env("PROM_OWN_URL") + "/api/v1/push"
+                  // Missing Secret must not stop the existing Grafana Cloud pipeline.
+                  url = coalesce(sys.env("PROM_OWN_URL"), "http://127.0.0.1:9") + "/api/v1/push"
                   basic_auth {
-                    username = sys.env("PROM_OWN_USER")
-                    password = sys.env("PROM_OWN_PASSWORD")
+                    username = coalesce(sys.env("PROM_OWN_USER"), "unconfigured")
+                    password = coalesce(sys.env("PROM_OWN_PASSWORD"), "unconfigured")
                   }
                 }
               }
