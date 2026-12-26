@@ -42,3 +42,19 @@ zones:
     # kamil-worker: ~34 GiB disk (~7 GiB OS + images, measured 2026-12-19). The ghcr layer store prunes down to half
     # of its limit here (3 GiB free for uploads), so finished data stays at ~22 Gi although the limits add up to 25 Gi.
     sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 5Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, go: 1Gi, toolcache: 1Gi, ecr: 1Gi}
+
+  azpl:
+    title: AZPL (AKS aks-azpl-burst)
+    # AKS is another cluster: its own service CIDR (10.0.0.0/16) and its own ArgoCD Application
+    # (apps/registry-cache-aks, destination = the AKS API server). Pods run on the fixed `cache` node pool
+    # (tf-azure: Standard_B2ms, 256 GB OS disk, label cache=azpl, taint dedicated=cache:NoSchedule).
+    # AKS nodes take no containerd mirrors from ans_inventory, so these ClusterIPs are used by the runner pods
+    # (dind, apt, pip/npm hook) only. Node image pulls are <= ~8% of the inbound traffic (measured 2026-12-26).
+    service_cidr: 10.0.0.0/16
+    out_root: apps/registry-cache-aks
+    placement:
+      nodeSelector: {cache: azpl}
+      tolerations:
+        - {key: dedicated, operator: Equal, value: cache, effect: NoSchedule}
+    ips: {hub: 10.0.250.11, gcr: 10.0.250.12, mcr: 10.0.250.13, ghcr: 10.0.250.14, ecr: 10.0.250.15}
+    skip: [actions_cache]
