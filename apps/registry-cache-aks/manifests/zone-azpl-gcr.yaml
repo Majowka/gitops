@@ -110,7 +110,7 @@ spec:
       volumes:
         - name: registry-data
           emptyDir:
-            sizeLimit: 10Gi
+            sizeLimit: 8Gi
 ---
 apiVersion: v1
 kind: Service

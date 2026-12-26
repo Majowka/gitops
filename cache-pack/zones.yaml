@@ -60,3 +60,5 @@ zones:
     # ghcr (nginx proxy) skipped: it hardcodes the k3s resolver and pod CIDR and has no consumer here (AKS nodes
     # take no containerd mirrors); runners use the ghcr_blobs store.
     skip: [actions_cache, ghcr]
+    # Cache pool OS disk is 128 GB (kubelet evicts below 15% free): limits add up to ~63 GiB.
+    sizes: {hub: 8Gi, gcr: 8Gi, mcr: 8Gi, ghcr_blobs: 12Gi, apt: 3Gi, pypi: 6Gi, npm: 4Gi, go: 4Gi, toolcache: 4Gi, ecr: 6Gi}

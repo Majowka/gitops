@@ -52,7 +52,7 @@ spec:
           args: ["--bind", "0.0.0.0:5000", "--no-control-socket", "--workers", "1", "--threads", "16", "--timeout", "300"]
           env:
             - {name: PROXPI_CACHE_DIR, value: /cache}
-            - {name: PROXPI_CACHE_SIZE, value: "6871947673"}
+            - {name: PROXPI_CACHE_SIZE, value: "5153960755"}
             - {name: PROXPI_INDEX_TTL, value: "1800"}
             - {name: PROXPI_DOWNLOAD_TIMEOUT, value: "10"}
             - {name: PROXPI_CONNECT_TIMEOUT, value: "5"}
@@ -81,7 +81,7 @@ spec:
       volumes:
         - name: cache
           emptyDir:
-            sizeLimit: 8Gi
+            sizeLimit: 6Gi
         - name: tmp
           emptyDir:
             sizeLimit: 2Gi
