@@ -288,6 +288,7 @@ spec:
                   cluster = "aks-burst",
                 }
                 endpoint {
+                  // coalesce skips empty strings from missing optional Secret env vars (Alloy stdlib).
                   // Missing Secret must not stop the existing Grafana Cloud pipeline.
                   url = coalesce(sys.env("PROM_OWN_URL"), "http://127.0.0.1:9") + "/api/v1/push"
                   basic_auth {
