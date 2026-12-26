@@ -319,6 +319,11 @@ patches:
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
                         value: "false"
+                      # Window of the budget (asf#876): spend before 2026-12-25 does not count, the window lasts to the end of December; from 2027-01-01 the normal calendar month. Rollback: remove both lines.
+                      - name: BUDGET_PERIOD_START
+                        value: "2026-12-25"
+                      - name: BUDGET_USD
+                        value: "100"
   # Define the `pipeline` service account here, not in the remote Tekton base: otherwise Kustomize rewrites the
   # base RoleBinding llm-slots subject to namespace `agents`, which causes 403s when the pipeline accesses Leases.
   - target:
