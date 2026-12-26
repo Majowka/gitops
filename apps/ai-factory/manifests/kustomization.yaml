@@ -319,9 +319,10 @@ patches:
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
                         value: "false"
-                      # Window of the budget (asf#876): spend before 2026-12-25 does not count, the window lasts to the end of December; from 2027-01-01 the normal calendar month. Rollback: remove both lines.
-                      - name: BUDGET_PERIOD_START
-                        value: "2026-12-25"
+                      # Billing cycle of the Claude Max API credit (asf#877): the credit of 100 USD was granted on 2026-12-26 and renews every cycle (expires 2027-01-25 22:26Z), not on the 1st of a month;
+                      # the counter runs from the 26th to the next 26th (00:00Z) and does not reset on 1 January. Replaces BUDGET_PERIOD_START=2026-12-25 (asf#876 window; it would win over the cycle). Rollback: BUDGET_PERIOD_START back.
+                      - name: BUDGET_CYCLE_DAY
+                        value: "26"
                       - name: BUDGET_USD
                         value: "100"
   # Define the `pipeline` service account here, not in the remote Tekton base: otherwise Kustomize rewrites the
