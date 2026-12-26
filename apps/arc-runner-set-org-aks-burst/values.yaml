@@ -129,32 +129,97 @@ template:
         volumeMounts:
           - name: dind-externals
             mountPath: /home/runner/tmpDir
-      # configure-registry-mirrors (present in arc-runner-set-org) is
-      # dropped entirely for this variant: it configures dockerd/buildkitd
-      # to mirror through in-cluster registry-cache-${ZONE}.arc-runners.svc
-      # .cluster.local Services, which are only reachable from the on-prem
-      # k3s cluster (different cluster, different cluster-DNS, no
-      # Tailscale/VPN link to this AKS cluster by design). dind below uses
-      # stock defaults instead of a generated daemon.json/buildkitd.toml —
-      # public pulls go straight to the real registries (no
-      # insecure-registries entries needed either, since there's no
-      # internal cache to trust). If registry-cache-style acceleration is
-      # wanted on this cluster later, point daemon.json's
-      # registry-mirrors at mirror.gcr.io directly instead of reintroducing
-      # the in-cluster cache dependency.
+      # cache-pack zone azpl (apps/registry-cache-aks, cache pool in tf-azure):
+      # Docker Hub / gcr / mcr / ecr / apt / PyPI / npm caches as Services in
+      # arc-runners of THIS cluster (ClusterIPs 10.0.250.11-15 in
+      # cache-pack/zones.yaml). Slimmed-down copy of configure-registry-mirrors
+      # from arc-runner-set-org: the zone is fixed (azpl), so no kubectl/RBAC and
+      # no zone label lookup; no MTU override (that is a k3s VPN workaround).
+      # Every cache is optional: dockerd/buildkit fall back to the real
+      # registry when a mirror does not answer, the hook and the dind loops
+      # below only use a cache that answers. Node image pulls (kubelet) do not
+      # go through these caches (AKS nodes take no containerd mirrors).
       # Workflows on builder-org pass `buildkitd-config:
       # /home/runner/.docker/buildx/buildkitd.toml` to setup-buildx-action
-      # (Majowka/mesh-manager#5746). Jobs land on this pool or on-prem
-      # (same runnerScaleSetName + label), and a missing file is a hard
-      # error. Write an intentionally empty config: no mirrors, so buildkit
-      # pulls straight from the real registries like dind does here.
-      - name: write-empty-buildkitd-config
+      # (Majowka/mesh-manager#5746), so that file must always exist.
+      - name: configure-registry-mirrors
         image: ghcr.io/majowka/arc-runner:latest
         command:
           - /bin/sh
           - -c
-          - 'echo "# AKS burst - no registry mirrors (see values.yaml)" > /buildx-config/buildkitd.toml'
+          - |
+            ZONE=azpl
+            NS=arc-runners.svc.cluster.local
+            cat > /docker-config/daemon.json <<EOF
+            {
+              "registry-mirrors": ["http://registry-cache-${ZONE}.${NS}:5000"],
+              "insecure-registries": [
+                "registry-cache-${ZONE}.${NS}:5000",
+                "registry-cache-gcr-${ZONE}.${NS}:5000",
+                "registry-cache-mcr-${ZONE}.${NS}:5000"
+              ]
+            }
+            EOF
+            cat > /buildx-config/buildkitd.toml <<EOF
+            [registry."docker.io"]
+              mirrors = ["registry-cache-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+
+            [registry."mirror.gcr.io"]
+              mirrors = ["registry-cache-gcr-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-gcr-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+
+            [registry."mcr.microsoft.com"]
+              mirrors = ["registry-cache-mcr-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-mcr-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+
+            [registry."public.ecr.aws"]
+              mirrors = ["registry-cache-ecr-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-ecr-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+            EOF
+            # PyPI and npm: job-started hook (runner env ACTIONS_RUNNER_HOOK_JOB_STARTED)
+            # writes a proxy URL to GITHUB_ENV only when that proxy answers.
+            cat > /buildx-config/job-started.sh <<'HOOK'
+            #!/bin/bash
+            # cache-pack: PyPI and npm from the azpl proxies. Never fails the job.
+            [ -n "$GITHUB_ENV" ] || exit 0
+            PYPI_HOST="pypi-cache-azpl.arc-runners.svc.cluster.local"
+            NPM_HOST="npm-cache-azpl.arc-runners.svc.cluster.local"
+            if curl -fsS -m 3 -o /dev/null "http://${PYPI_HOST}:5000/health" 2>/dev/null; then
+              {
+                echo "PIP_INDEX_URL=http://${PYPI_HOST}:5000/index/"
+                echo "PIP_TRUSTED_HOST=${PYPI_HOST}"
+                echo "UV_DEFAULT_INDEX=http://${PYPI_HOST}:5000/index/"
+                echo "UV_INSECURE_HOST=${PYPI_HOST}"
+              } >> "$GITHUB_ENV"
+              echo "cache-pack: PyPI from ${PYPI_HOST}"
+            else
+              echo "cache-pack: ${PYPI_HOST} does not answer, PyPI directly"
+            fi
+            if curl -fsS -m 3 -o /dev/null "http://${NPM_HOST}:4873/-/ping" 2>/dev/null; then
+              echo "NPM_CONFIG_REGISTRY=http://${NPM_HOST}:4873/" >> "$GITHUB_ENV"
+              echo "cache-pack: npm from ${NPM_HOST}"
+            else
+              echo "cache-pack: ${NPM_HOST} does not answer, npm directly"
+            fi
+            exit 0
+            HOOK
+            chmod 0755 /buildx-config/job-started.sh
         volumeMounts:
+          - name: docker-config
+            mountPath: /docker-config
           - name: buildx-config
             mountPath: /buildx-config
       - name: dind
@@ -174,18 +239,63 @@ template:
         env:
           - name: DOCKER_GROUP_GID
             value: "123"
-        # No zone-info/registry-cache /etc/hosts probing (that logic reads
-        # /zone-info/zone, written by the dropped init container above) —
-        # dockerd starts with stock config and pulls directly.
+        # daemon.json comes from configure-registry-mirrors (mounted at /etc/docker).
         command:
           - sh
           - -c
           - |
             sleep 3
+            ZONE=azpl
+            NS=arc-runners.svc.cluster.local
+            EXTRA_HOSTS=/tmp/cache-hosts
+            echo "# runner-cache-hosts" > "$EXTRA_HOSTS"
+            # mirror.gcr.io and public.ecr.aws: hosts.toml with the zone cache, kept only
+            # while the cache answers (otherwise every blob waits for a timeout).
+            for pair in "mirror.gcr.io registry-cache-gcr-${ZONE}.${NS}:5000" \
+                        "public.ecr.aws registry-cache-ecr-${ZONE}.${NS}:5000"; do
+              set -- $pair
+              (
+                HOSTS=/etc/docker/certs.d/$1
+                while true; do
+                  if wget -q -T 2 -O /dev/null "http://$2/v2/" 2>/dev/null; then
+                    mkdir -p "$HOSTS"
+                    printf 'server = "https://%s"\n[host."http://%s"]\n  capabilities = ["pull", "resolve"]\n' "$1" "$2" > "$HOSTS/hosts.toml.tmp" && mv "$HOSTS/hosts.toml.tmp" "$HOSTS/hosts.toml"
+                  else
+                    rm -f "$HOSTS/hosts.toml"
+                  fi
+                  sleep 5
+                done
+              ) &
+            done
+            # mcr.microsoft.com and apt mirrors: /etc/hosts entries pointing at the zone caches.
+            MCR_HOST="registry-cache-mcr-${ZONE}.${NS}"
+            MCR_IP=$(getent hosts "$MCR_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
+            if [ -n "$MCR_IP" ] && wget -q --spider --timeout=2 "http://${MCR_HOST}:5000/v2/" 2>/dev/null; then
+              echo "${MCR_IP} mcr.microsoft.com" >> "$EXTRA_HOSTS"
+            fi
+            APT_HOST="apt-cache-${ZONE}.${NS}"
+            APT_IP=$(getent hosts "$APT_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
+            if [ -n "$APT_IP" ] && wget -q --spider --timeout=2 "http://${APT_HOST}:8080/healthz" 2>/dev/null; then
+              for h in archive.ubuntu.com security.ubuntu.com ports.ubuntu.com deb.debian.org security.debian.org; do
+                echo "${APT_IP} ${h}" >> "$EXTRA_HOSTS"
+              done
+              echo "apt-cache: ${APT_HOST} svcIP=${APT_IP}"
+            else
+              echo "apt-cache: no healthy endpoint, direct internet"
+            fi
+            # kubelet regenerates /etc/hosts when it creates another container in the pod: keep re-adding.
+            (
+              while true; do
+                grep -qxF "# runner-cache-hosts" /etc/hosts || cat "$EXTRA_HOSTS" >> /etc/hosts
+                sleep 1
+              done
+            ) &
             exec dockerd --host=unix:///var/run/docker.sock --group=$DOCKER_GROUP_GID
         volumeMounts:
           - name: dind-sock
             mountPath: /var/run
+          - name: docker-config
+            mountPath: /etc/docker
           - name: work
             mountPath: /home/runner/_work
           # dind daemon mounts the runner externals (node20/node24) so that
@@ -214,6 +324,8 @@ template:
             value: /home/runner/.docker/buildx
           - name: DOCKER_CONFIG
             value: /home/runner/_work/.docker
+          - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+            value: /home/runner/.docker/buildx/job-started.sh
         volumeMounts:
           - name: dind-externals
             mountPath: /home/runner/externals
@@ -230,8 +342,8 @@ template:
         emptyDir: {}
       - name: dind-externals
         emptyDir: {}
-      # buildx-config holds BUILDX_CONFIG; it only gets an empty
-      # buildkitd.toml (write-empty-buildkitd-config), no mirrors, unlike
-      # arc-runner-set-org.
+      - name: docker-config
+        emptyDir: {}
+      # buildx-config: buildkitd.toml (zone caches) and job-started.sh.
       - name: buildx-config
         emptyDir: {}
