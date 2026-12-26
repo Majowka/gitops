@@ -60,7 +60,7 @@ stringData:
         permissions: '0644'
         content: |
           [Unit]
-          Description=Logout Tailscale ephemeral node on shutdown
+          Description=Logout Tailscale ephemeral node on poweroff (not on reboot)
           After=tailscaled.service network-online.target
           Requires=tailscaled.service
 
@@ -68,7 +68,9 @@ stringData:
           Type=oneshot
           RemainAfterExit=yes
           ExecStart=/bin/true
-          ExecStop=/usr/bin/tailscale logout
+          # Przy reboocie (kured, qm reboot) NIE wylogowuj: klucz auth jest skasowany po joinie, wiec po logout
+          # wezel nie wraca do tailnetu i zostaje NotReady na zawsze. Stan w /var/lib/tailscale przezywa reboot.
+          ExecStop=/bin/sh -c 'systemctl list-jobs | grep -q "reboot.target" || /usr/bin/tailscale logout'
           TimeoutStopSec=15
 
           [Install]
