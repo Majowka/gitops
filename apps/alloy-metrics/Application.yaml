@@ -20,9 +20,9 @@ spec:
         # infra-platform/prod:/platform/grafana-cloud (repo is public, no secrets in git).
         controller:
           type: daemonset
-          # Zmiana Secretu grafana-cloud-alloy-metrics (tokeny per klaster, rotacja) = rolling restart podow (Stakater Reloader)
+          # Zmiana Secretow metryk = rolling restart podow (Stakater Reloader)
           extraAnnotations:
-            secret.reloader.stakater.com/reload: "grafana-cloud-alloy-metrics"
+            secret.reloader.stakater.com/reload: "grafana-cloud-alloy-metrics,mimir-own-alloy-metrics"
           tolerations:
             - key: CriticalAddonsOnly
               operator: Exists
@@ -75,6 +75,21 @@ spec:
                 secretKeyRef:
                   name: grafana-cloud-alloy-metrics
                   key: ALLOY_METRICS_TOKEN
+            - name: PROM_OWN_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mimir-own-alloy-metrics
+                  key: PROM_OWN_URL
+            - name: PROM_OWN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mimir-own-alloy-metrics
+                  key: PROM_OWN_USER
+            - name: PROM_OWN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mimir-own-alloy-metrics
+                  key: PROM_OWN_PASSWORD
           # OTLP from the node's Beyla (apps/beyla-netflow)
           extraPorts:
             - name: otlp-http
@@ -164,7 +179,7 @@ spec:
                   regex  = "id|name|image|__net|__cache"
                   action = "labeldrop"
                 }
-                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
               }
 
               // Own kubelet process metrics (running pods/containers, volume stats).
@@ -187,7 +202,7 @@ spec:
                   regex         = "kubelet_running_pods|kubelet_running_containers|kubelet_node_name|kubelet_volume_stats_used_bytes|kubelet_volume_stats_capacity_bytes|kubelet_pod_start_duration_seconds_count|kubelet_pod_start_duration_seconds_sum"
                   action        = "keep"
                 }
-                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
               }
 
               // kube-state-metrics: restarts, last termination reason (OOMKilled), phases, replicas, node conditions.
@@ -263,7 +278,7 @@ spec:
                   regex  = "instance|pod_ip|host_ip|uid|created_by_name|created_by_kind|host_network|priority_class|__cache"
                   action = "labeldrop"
                 }
-                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
               }
 
               // Cache vs internet per DC (dashboard "cache-traffic", grafana/gen_cache_traffic.py in the infrastructure repo).
@@ -324,7 +339,7 @@ spec:
                   regex  = "job|instance|service_name|service_instance_id"
                   action = "labeldrop"
                 }
-                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
               }
 
               // (2) Pull-through registry caches (registry:3, :5001): bytes served to clients (pushed) and fetched upstream
@@ -395,7 +410,7 @@ spec:
                   regex  = "instance"
                   action = "labeldrop"
                 }
-                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
               }
 
               prometheus.remote_write "grafana_cloud" {
@@ -407,6 +422,19 @@ spec:
                   basic_auth {
                     username = sys.env("PROM_USER")
                     password = sys.env("ALLOY_METRICS_TOKEN")
+                  }
+                }
+              }
+
+              prometheus.remote_write "own" {
+                external_labels = {
+                  cluster = "k3s",
+                }
+                endpoint {
+                  url = sys.env("PROM_OWN_URL") + "/api/v1/push"
+                  basic_auth {
+                    username = sys.env("PROM_OWN_USER")
+                    password = sys.env("PROM_OWN_PASSWORD")
                   }
                 }
               }
