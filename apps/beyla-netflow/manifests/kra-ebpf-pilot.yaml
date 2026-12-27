@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kra-ebpf-pilot
+  namespace: monitoring
+data:
+  beyla.yml: |
+    network:
+      enable: true
+      source: socket_filter
+      interfaces: [cni0]
+      protocols: [TCP, UDP]
+      cache_active_timeout: 5s
+      cache_max_flows: 5000
+      print_flows: true
+    attributes:
+      kubernetes:
+        enable: true
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kra-ebpf-pilot
+  namespace: monitoring
+spec:
+  # Bound detailed flow logging to a single test window; retain the Job for log reads.
+  activeDeadlineSeconds: 1200
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: kra-ebpf-pilot
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: kamil-poc-zg9xq
+        topology.kubernetes.io/zone: kra
+      serviceAccountName: beyla-netflow
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: beyla
+          image: docker.io/grafana/beyla:3.47.0
+          env:
+            - {name: BEYLA_CONFIG_PATH, value: /config/beyla.yml}
+          securityContext:
+            privileged: true
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 300m, memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+      volumes:
+        - name: config
+          configMap:
+            name: kra-ebpf-pilot
