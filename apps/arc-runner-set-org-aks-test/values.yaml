@@ -53,8 +53,7 @@ githubConfigUrl: "https://github.com/majowka"
 githubConfigSecret: "arc-github-secret-org"
 runnerGroup: "arc-org-pool-azure"
 runnerScaleSetName: "aks-cache-test"
-scaleSetLabels:
-  - aks-cache-test
+# no scaleSetLabels: the production scale set matches jobs by runnerScaleSetName only, and with labels GitHub assigned no job to the test set (E2E 2026-12-28)
 # maxRunners = 12 (2026-11-04). Pool capacity: Spot `burst` is capped by the
 # Azure LowPriorityCores quota (20 vCPU = 2 x D8as_v5 nodes), and the
 # on-demand pool `burstod` (D8as_v5, max 4 nodes, tf-azure#85 + the
