@@ -9,7 +9,7 @@ mkdir -p "$r/apps/ai-factory/manifests" "$w/bin"
 k="$r/apps/ai-factory/manifests/kustomization.yaml"
 printf 'resources:\n  - https://github.com/Majowka/ai-software-factory//agents?ref=%s\nimages:\n  - newTag: %s\n' "$(printf 'a%.0s' {1..40})" "$(printf 'b%.0s' {1..40})" > "$k"
 echo x > "$r/other.txt"
-git -C "$r" add -A; git -C "$r" commit -qm base; base="$(git -C "$r" rev-parse HEAD)"
+git -C "$r" add -A; git -C "$r" commit -qm base; base="$(git -C "$r" rev-parse HEAD)"; root="$base"
 cat > "$w/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$2" in
@@ -18,7 +18,7 @@ case "$2" in
 esac
 STUB
 chmod +x "$w/bin/gh"
-run() { (cd "$r" && PATH="$w/bin:$PATH" BASE_SHA="$base" HEAD_SHA=abc PR_NUMBER=1 REPO=o/r LABELS="${LABELS:-}" STATE="${STATE:-none|}" POLL_S=1 WAIT_S="${WAIT_S:-3}" NONE_GRACE_S="${NONE_GRACE_S:-2}" PIN_MATRIX_MODE="${MODE:-observe}" bash "$here/check-pin-matrix.sh" 2>&1); }
+run() { (cd "$r" && PATH="$w/bin:$PATH" BASE_SHA="$base" HEAD_SHA="${HEAD_SHA:-abc}" PR_NUMBER=1 REPO=o/r LABELS="${LABELS:-}" STATE="${STATE:-none|}" POLL_S=1 WAIT_S="${WAIT_S:-3}" NONE_GRACE_S="${NONE_GRACE_S:-2}" PIN_MATRIX_MODE="${MODE:-observe}" bash "$here/check-pin-matrix.sh" 2>&1); }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 echo y >> "$r/other.txt"; git -C "$r" commit -qam other
 STATE='failure|matrix FAILED: review/opencode' run >/dev/null || fail "refused a PR that does not change the pin"
@@ -58,4 +58,15 @@ base="$(git -C "$r" rev-parse HEAD)"; git -C "$r" switch -q "$side"
 STATE='failure|x' MODE=enforce run >/dev/null || fail "diverged base: a PR that does not change the pin was gated"
 sed -i "s/b\{40\}/$(printf '1%.0s' {1..40})/" "$k"; git -C "$r" commit -qam real-bump
 STATE='failure|x' MODE=enforce run >/dev/null && fail "diverged base: a real pin change with a red matrix passed"
+# the CI checkout: BASE_SHA is older than the main that GitHub merged the PR head into, and that main has a new pin
+merge_case() { # $1 = file the PR changes
+  git -C "$r" switch -q --detach "$root"; git -C "$r" switch -q -C pr
+  if [ "$1" = pin ]; then sed -i "s/b\{40\}/$(printf '2%.0s' {1..40})/" "$k"; else echo pr >> "$r/other.txt"; fi
+  git -C "$r" commit -qam pr; prhead="$(git -C "$r" rev-parse HEAD)"
+  git -C "$r" switch -q -C main-new "$root"; sed -i "s/a\{40\}/$(printf '3%.0s' {1..40})/" "$k"; git -C "$r" commit -qam pin-on-main
+  git -C "$r" merge -q --no-ff -m merge pr
+}
+git -C "$r" switch -q --detach "$root"; base="$root"
+merge_case other; HEAD_SHA="$prhead" STATE='failure|x' MODE=enforce run >/dev/null || fail "stale base on the merge commit: a PR that does not change the pin was gated"
+merge_case pin; HEAD_SHA="$prhead" STATE='failure|x' MODE=enforce run >/dev/null && fail "stale base on the merge commit: a real pin change passed"
 echo "ok: check-pin-matrix.sh"
