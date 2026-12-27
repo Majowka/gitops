@@ -90,7 +90,7 @@ data:
         """(typ, id, orig, reply, bajty_orig, bajty_reply) dla każdego wpisu conntrack."""
         while len(data) >= 16:
             length, kind, flags = struct.unpack_from("=IHH", data)
-            if length < 16:
+            if not 16 <= length <= len(data) or (kind == 2 and length < 20):
                 yield 2, None, None, None, "nieprawidłowa długość wiadomości", None
                 break
             if flags & 0x10:                  # NLM_F_DUMP_INTR: tabela zmieniła się w trakcie zrzutu
@@ -234,7 +234,7 @@ data:
                     data = sock.recv(1 << 16)
                     while len(data) >= 16:
                         length, kind, flags = struct.unpack_from("=IHH", data)
-                        if flags & 0x10 or length < 16:
+                        if flags & 0x10 or not 16 <= length <= len(data) or (kind == 2 and length < 20):
                             raise OSError("sock_diag: zrzut niepełny")
                         if kind == 2:
                             raise OSError(f"sock_diag: netlink errno {-struct.unpack_from('=i', data, 16)[0]}")
@@ -581,7 +581,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "f1ffecc09a90"
+        config-revision: "3dc8c61c2585"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
