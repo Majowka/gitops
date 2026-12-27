@@ -9,13 +9,13 @@ resources:
   - namespace.yaml
   - serviceaccount-pipeline.yaml
   - resourcequota-configmaps.yaml
-  - https://github.com/Majowka/ai-software-factory//agents?ref=ceff6307d6c9c355654e8fe8563de366480db6c7
-  - https://github.com/Majowka/ai-software-factory//tekton?ref=ceff6307d6c9c355654e8fe8563de366480db6c7
+  - https://github.com/Majowka/ai-software-factory//agents?ref=996005156c4dd2b4af9ea7171be923ab7f98257d
+  - https://github.com/Majowka/ai-software-factory//tekton?ref=996005156c4dd2b4af9ea7171be923ab7f98257d
   # Lease guard (#75): only run-dispatcher writes task-*/llm-block-* Leases. Cluster-scoped VAP, bound only to the namespace
   # labelled ai-factory/lease-guard=true (set in namespace.yaml).
-  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=ceff6307d6c9c355654e8fe8563de366480db6c7
+  - https://github.com/Majowka/ai-software-factory//tekton/lease-guard?ref=996005156c4dd2b4af9ea7171be923ab7f98257d
   # Learned skills (#221/#222): the remote base declares namespace ai-factory; keep this overlay aligned with it.
-  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=ceff6307d6c9c355654e8fe8563de366480db6c7
+  - https://github.com/Majowka/ai-software-factory//agents/skills/learned?ref=996005156c4dd2b4af9ea7171be923ab7f98257d
   - cloudflared.yaml
   - image-prepull.yaml
   - otel-collector.yaml
@@ -319,6 +319,12 @@ patches:
                         value: https://ad2cf8e000b941a82ddad31a4ed7643e.r2.cloudflarestorage.com/factory-run-log
                       - name: DRY_RUN
                         value: "false"
+                      # Billing cycle of the Claude Max API credit (asf#877): the credit of 100 USD was granted on 2026-12-26 and renews every cycle (expires 2027-01-25 22:26Z), not on the 1st of a month;
+                      # the counter runs from the 26th to the next 26th (00:00Z) and does not reset on 1 January. Replaces BUDGET_PERIOD_START=2026-12-25 (asf#876 window; it would win over the cycle). Rollback: BUDGET_PERIOD_START back.
+                      - name: BUDGET_CYCLE_DAY
+                        value: "26"
+                      - name: BUDGET_USD
+                        value: "100"
   # Define the `pipeline` service account here, not in the remote Tekton base: otherwise Kustomize rewrites the
   # base RoleBinding llm-slots subject to namespace `agents`, which causes 403s when the pipeline accesses Leases.
   - target:
