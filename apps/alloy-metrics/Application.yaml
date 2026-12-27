@@ -20,6 +20,16 @@ spec:
         # infra-platform/prod:/platform/grafana-cloud (repo is public, no secrets in git).
         controller:
           type: daemonset
+          volumes:
+            extra:
+              - name: host-proc
+                hostPath:
+                  path: /proc
+                  type: Directory
+              - name: host-sys
+                hostPath:
+                  path: /sys
+                  type: Directory
           # Zmiana Secretu grafana-cloud-alloy-metrics (tokeny per klaster, rotacja) = rolling restart podow (Stakater Reloader)
           extraAnnotations:
             secret.reloader.stakater.com/reload: "grafana-cloud-alloy-metrics"
@@ -47,6 +57,14 @@ spec:
               cpu: 50m
               memory: 32Mi
         alloy:
+          mounts:
+            extra:
+              - name: host-proc
+                mountPath: /host/proc
+                readOnly: true
+              - name: host-sys
+                mountPath: /host/sys
+                readOnly: true
           # Clustering spreads the cluster-wide scrape (kube-state-metrics) over the DaemonSet pods;
           # per-node scrapes (own kubelet) are not clustered.
           clustering:
@@ -190,6 +208,37 @@ spec:
                 forward_to = [prometheus.remote_write.grafana_cloud.receiver]
               }
 
+              // Node-level interface transmit counters provide an independent baseline for egress reconciliation.
+              // Only procfs/sysfs are mounted read-only; the exporter enables only its netdev collector.
+              prometheus.exporter.unix "host_netdev" {
+                procfs_path    = "/host/proc"
+                sysfs_path     = "/host/sys"
+                set_collectors = ["netdev"]
+              }
+
+              prometheus.scrape "host_netdev" {
+                targets         = prometheus.exporter.unix.host_netdev.targets
+                scrape_interval = "60s"
+                forward_to      = [prometheus.relabel.host_netdev.receiver]
+              }
+
+              prometheus.relabel "host_netdev" {
+                rule {
+                  source_labels = ["__name__"]
+                  regex         = "node_network_transmit_bytes_total"
+                  action        = "keep"
+                }
+                rule {
+                  target_label = "node"
+                  replacement  = sys.env("NODE_NAME")
+                }
+                rule {
+                  regex  = "instance|job"
+                  action = "labeldrop"
+                }
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+              }
+
               // kube-state-metrics: restarts, last termination reason (OOMKilled), phases, replicas, node conditions.
               discovery.kubernetes "ksm" {
                 role = "endpoints"
@@ -268,9 +317,9 @@ spec:
 
               // Cache vs internet per DC (dashboard "cache-traffic", grafana/gen_cache_traffic.py in the infrastructure repo).
               // (1) Network flows from this node's Beyla (apps/beyla-netflow), pushed over OTLP to the node-local Alloy (Service
-              // with internalTrafficPolicy Local). Beyla already aggregates by CIDR, no addresses. Only two kinds of series are
-              // sent: traffic from outside the DC (internet, other DCs' public addresses) to this node or its pods, and replies
-              // from a cache Service's ClusterIP to pods (bytes served by the cache, counted once on the client's node).
+              // with internalTrafficPolicy Local). Beyla aggregates by CIDR, no addresses. Keep inbound traffic to nodes/pods,
+              // cache Service replies to pods, and public IPv4 egress from pods. Pod egress is normalized to avoid ephemeral
+              // runner-name churn; host uplink totals are collected separately by the unix netdev exporter below.
               otelcol.receiver.otlp "beyla" {
                 http {
                   endpoint = "0.0.0.0:4318"
@@ -295,8 +344,16 @@ spec:
                 rule {
                   source_labels = ["src_cidr", "dst_cidr", "k8s_src_owner_name"]
                   separator     = ";"
-                  regex         = "(?:0\\.0\\.0\\.0/0|185\\.242\\.32\\.0/22|87\\.205\\.14\\.224/32|20\\.52\\.52\\.88/32);(?:172\\.16\\.110\\.0/24|185\\.242\\.32\\.0/22|10\\.99\\.0\\.0/16|10\\.42\\.0\\.0/16);.*|10\\.43\\.0\\.0/16;10\\.42\\.0\\.0/16;(?:registry-cache.*|[a-z0-9]+-cache-[a-z0-9-]+)"
+                  regex         = "(?:(?:0\\.0\\.0\\.0/0|185\\.242\\.32\\.0/22|87\\.205\\.14\\.224/32|20\\.52\\.52\\.88/32);(?:172\\.16\\.110\\.0/24|185\\.242\\.32\\.0/22|10\\.99\\.0\\.0/16|10\\.42\\.0\\.0/16);.*|10\\.43\\.0\\.0/16;10\\.42\\.0\\.0/16;(?:registry-cache.*|[a-z0-9]+-cache-[a-z0-9-]+)|10\\.42\\.0\\.0/16;0\\.0\\.0\\.0/0;.*)"
                   action        = "keep"
+                }
+                // Aggregate Internet-bound pod flows by namespace, not ephemeral runner/pod name.
+                rule {
+                  source_labels = ["src_cidr", "dst_cidr"]
+                  separator     = ";"
+                  regex         = "10\\.42\\.0\\.0/16;0\\.0\\.0\\.0/0"
+                  target_label  = "k8s_src_owner_name"
+                  replacement   = "pod-egress"
                 }
                 rule {
                   target_label = "node"
