@@ -65,7 +65,7 @@ data:
       }
     }
     otelcol.exporter.debug "pilot" {
-      verbosity = "detailed"
+      verbosity = "basic"
     }
 ---
 apiVersion: apps/v1
@@ -85,6 +85,9 @@ spec:
     metadata:
       labels:
         app: kra-ebpf-flow
+      annotations:
+        # zmiana ConfigMap nie restartuje podów sama
+        config-revision: "basic-exporter"
     spec:
       nodeSelector:
         kubernetes.io/os: linux
