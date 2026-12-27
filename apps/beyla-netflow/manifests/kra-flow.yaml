@@ -400,6 +400,12 @@ data:
             """Zapamiętaj liczniki bez liczenia: to ruch sprzed startu albo sprzed pierwszego odczytu."""
             self.seen[(ident, orig)] = (first, second, self.describe(orig, reply))
 
+        def forget(self, ident, orig):
+            """Połączenie zamknięte: następne o tej samej krotce nie może odziedziczyć jego nazwy."""
+            self.seen.pop((ident, orig), None)
+            if orig[4] == 6:
+                self.names.pop(orig[:4], None)
+
         def add(self, ident, orig, reply, first, second, closed):
             key = (ident, orig)
             before_first, before_second, what = self.seen.get(key) or (0, 0, None)
@@ -411,12 +417,12 @@ data:
                 if not sends:
                     out, into = into, out
                 if out > 0 or into > 0:
-                    name = self.names.get(orig[:4]) if zone == "internet" else None
+                    name = self.names.get(orig[:4]) if zone == "internet" and proto == 6 else None   # SNI jest z TCP
                     row = self.rows[(who, zone, name or peer, port, proto)]
                     row[0] += max(0, out)
                     row[1] += max(0, into)
             if closed:
-                self.seen.pop(key, None)
+                self.forget(ident, orig)
             else:
                 self.seen[key] = (first, second, what)
 
@@ -481,7 +487,7 @@ data:
                     if first is None or (first_poll and (ident, orig) not in book.seen):
                         if first is None:
                             counts["closed_uncounted"] += 1
-                        book.seen.pop((ident, orig), None)
+                        book.forget(ident, orig)
                     else:
                         book.add(ident, orig, reply, first, second, closed=True)
 
@@ -555,7 +561,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "2229a1764a36"
+        config-revision: "ee2bb4590ac0"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
