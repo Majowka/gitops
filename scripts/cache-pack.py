@@ -111,7 +111,11 @@ def render():
         sizes = {**cfg["defaults"]["sizes"], **spec.get("sizes", {})}
         for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
             ip = spec["ips"][k]
-            cidr = ipaddress.ip_network(spec.get("service_cidr", str(SERVICE_CIDR)))
+            try:
+                cidr = ipaddress.ip_network(spec.get("service_cidr", str(SERVICE_CIDR)))
+            except ValueError as e:
+                errors.append(f"{z}: service_cidr: {e}")
+                continue
             if ipaddress.ip_address(ip) not in cidr:
                 errors.append(f"{z}: {k} ClusterIP {ip} outside {cidr}")
             if ip in seen_ips:
