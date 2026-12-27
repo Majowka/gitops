@@ -89,9 +89,17 @@ data:
     def parse_messages(data):
         """(typ, id, orig, reply, bajty_orig, bajty_reply) dla każdego wpisu conntrack."""
         while len(data) >= 16:
-            length, kind = struct.unpack_from("=IH", data)
+            length, kind, flags = struct.unpack_from("=IHH", data)
             if length < 16:
+                yield 2, None, None, None, "nieprawidłowa długość wiadomości", None
                 break
+            if flags & 0x10:                  # NLM_F_DUMP_INTR: tabela zmieniła się w trakcie zrzutu
+                yield -1, None, None, None, None, None
+            if kind == 2:                     # NLMSG_ERROR: niesie ujemne errno
+                code = -struct.unpack_from("=i", data, 16)[0]
+                data = data[(length + 3) & ~3:]
+                yield 2, None, None, None, f"errno {code}", None
+                continue
             body, data = data[20:length], data[(length + 3) & ~3:]
             if kind >> 8 != 1:
                 yield kind, None, None, None, None, None
@@ -225,10 +233,12 @@ data:
                 while not done:
                     data = sock.recv(1 << 16)
                     while len(data) >= 16:
-                        length, kind = struct.unpack_from("=IH", data)
+                        length, kind, flags = struct.unpack_from("=IHH", data)
+                        if flags & 0x10 or length < 16:
+                            raise OSError("sock_diag: zrzut niepełny")
                         if kind == 2:
                             raise OSError(f"sock_diag: netlink errno {-struct.unpack_from('=i', data, 16)[0]}")
-                        if kind == 3 or length < 16:
+                        if kind == 3:
                             done = True
                             break
                         body, data = data[16:length], data[(length + 3) & ~3:]
@@ -502,11 +512,14 @@ data:
                     tcp = {}
                     log(kind="error", error=str(error))
                 dump.send(request)
-                alive, done, failed, uncounted = set(), False, False, 0
+                alive, done, failed, uncounted = set(), False, None, 0
                 while not done:
                     for kind, ident, orig, reply, first, second in parse_messages(dump.recv(1 << 16)):
+                        if kind == -1:
+                            failed = "przerwany (NLM_F_DUMP_INTR)"
+                            continue
                         if kind in (2, 3):
-                            done, failed = True, kind == 2
+                            done, failed = True, first if kind == 2 else failed
                             break
                         if not ident:
                             continue
@@ -524,7 +537,7 @@ data:
                             book.add(ident, orig, reply, first, second, closed=False)
                 drain()
                 if failed:
-                    log(kind="error", error="zrzut conntrack przerwany błędem netlink")
+                    log(kind="error", error=f"zrzut conntrack: {failed}")
                 else:
                     book.expire(alive)
                     first_poll = False
@@ -561,7 +574,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "ee2bb4590ac0"
+        config-revision: "03a5ab13602f"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
