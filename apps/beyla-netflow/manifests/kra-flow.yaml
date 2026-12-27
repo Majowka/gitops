@@ -450,7 +450,11 @@ data:
             key = (ident, orig)
             before_first, before_second, what, name = self.seen.get(key) or (0, 0, None, None)
             # ponownie także wtedy, gdy poprzednio nie było metadanych albo nazwa była zastępcza
-            if not what or what[0] == "host/?" or what[0].startswith("pod/"):
+            retry = not what or what[0] == "host/?" or what[0].startswith("pod/")
+            if retry and what and what[4] == 17 and what[0] == "host/?":
+                # UDP: dziś port może mieć inny proces niż nadawca; dowodem są dopiero nowe wysłane bajty
+                retry = first > before_first if what[5] else second > before_second
+            if retry:
                 what = self.describe(orig, reply, live=not closed) or what
             if what:
                 who, zone, peer, port, proto, sends = what
@@ -614,7 +618,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "1d10ac8a18c7"
+        config-revision: "9c748b9bc416"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
