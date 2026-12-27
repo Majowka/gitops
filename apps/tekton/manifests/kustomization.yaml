@@ -33,6 +33,7 @@ patches:
             - kamil-poc
   # Same for the other control-plane Deployments (they hold old KRA nodes and count toward the 25-node limit).
   # Uses the Karpenter nodepool label (present on every kamil-poc node, absent elsewhere).
+  # The pinned releases render required nodeAffinity on all three Deployments; kubectl kustomize verifies these paths.
   - target:
       kind: Deployment
       namespace: tekton-pipelines
@@ -52,6 +53,8 @@ patches:
                 - key: kubernetes.io/hostname
                   operator: NotIn
                   values: [k3s-worker4, k3s-worker5, k3s-worker6]
+  # Tekton Triggers v0.34.0 webhook/interceptor Deployments have no affinity in the pinned upstream manifests,
+  # so adding this full block preserves their existing pod spec. Confirm with kubectl kustomize when bumping.
   - target:
       kind: Deployment
       namespace: tekton-pipelines
