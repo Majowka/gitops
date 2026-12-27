@@ -207,6 +207,11 @@ spec:
                   selector = `{namespace="kube-system", container="coredns"}`
                   action   = "drop"
                 }
+                // Detailed KRA Tailscale flow records go to the self-hosted Loki only.
+                stage.match {
+                  selector = `{namespace="monitoring", app="kra-tailscale-flow"}`
+                  action   = "drop"
+                }
                 forward_to = [loki.write.grafana_cloud.receiver]
               }
 
