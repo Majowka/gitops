@@ -76,6 +76,18 @@ spec:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_PASSWORD
                   optional: true
+            - name: PROM_OWN_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mimir-own-alloy-metrics
+                  key: PROM_OWN_URL
+                  optional: true
+            - name: PROM_OWN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mimir-own-alloy-metrics
+                  key: PROM_OWN_USER
+                  optional: true
           resources:
             requests:
               cpu: 20m
@@ -276,10 +288,10 @@ spec:
                   cluster = "aks-burst",
                 }
                 endpoint {
-                  // Public URL and username stay valid if the optional password Secret disappears.
-                  url = "https://loki.majowka.me/api/v1/push"
+                  // Secret values are optional so a missing Mimir secret cannot prevent Alloy startup.
+                  url = coalesce(sys.env("PROM_OWN_URL"), "https://loki.majowka.me/api/v1/push")
                   basic_auth {
-                    username = "alloy-metrics"
+                    username = coalesce(sys.env("PROM_OWN_USER"), "alloy-metrics")
                     password = sys.env("PROM_OWN_PASSWORD")
                   }
                 }
