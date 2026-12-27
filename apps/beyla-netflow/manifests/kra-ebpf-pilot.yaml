@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: kra-ebpf-nat
+  name: kra-ebpf-packets
   namespace: monitoring
 data:
   beyla.yml: |
@@ -22,7 +22,7 @@ data:
       kubernetes:
         enable: true
       select:
-        beyla_network_flow_bytes:
+        beyla_network_flow_bytes: &flow_attributes
           include:
             - src.address
             - dst.address
@@ -33,6 +33,7 @@ data:
             - k8s.src.namespace
             - k8s.dst.name
             - k8s.dst.namespace
+        beyla_network_flow_packets: *flow_attributes
   nat.yml: |
     file_format: "1.0"
     extensions:
@@ -70,7 +71,7 @@ data:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: kra-ebpf-nat
+  name: kra-ebpf-packets
   namespace: monitoring
 spec:
   # Bound detailed flow logging to a single test window; retain the Job for log reads.
@@ -79,7 +80,7 @@ spec:
   template:
     metadata:
       labels:
-        app: kra-ebpf-nat
+        app: kra-ebpf-packets
     spec:
       restartPolicy: Never
       nodeSelector:
@@ -120,4 +121,4 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: kra-ebpf-nat
+            name: kra-ebpf-packets
