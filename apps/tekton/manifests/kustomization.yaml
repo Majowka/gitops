@@ -18,16 +18,48 @@ patches:
       - op: replace
         path: /data/coschedule
         value: disabled
-  # Keep tekton-pipelines-webhook HPA replicas off Karpenter KRA nodes so they do not block node consolidation.
+  # Same for the other control-plane Deployments (they hold old KRA nodes and count toward the 25-node limit).
+  # Uses the Karpenter nodepool label (present on every kamil-poc node, absent elsewhere).
+  # The pinned releases render required nodeAffinity on all four Deployments (including tekton-pipelines-webhook, which replaces the old `pool NotIn` patch); kubectl kustomize verifies these paths.
   - target:
       kind: Deployment
-      name: tekton-pipelines-webhook
       namespace: tekton-pipelines
+      name: tekton-pipelines-controller|tekton-pipelines-webhook|tekton-events-controller|tekton-triggers-controller
     patch: |-
       - op: add
         path: /spec/template/spec/affinity/nodeAffinity/requiredDuringSchedulingIgnoredDuringExecution/nodeSelectorTerms/0/matchExpressions/-
         value:
-          key: pool
-          operator: NotIn
-          values:
-            - kamil-poc
+          key: karpenter.sh/nodepool
+          operator: DoesNotExist
+      - op: add
+        path: /spec/template/spec/affinity/nodeAffinity/preferredDuringSchedulingIgnoredDuringExecution
+        value:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: NotIn
+                  values: [k3s-worker4, k3s-worker5, k3s-worker6]
+  # Tekton Triggers v0.34.0 webhook/interceptor Deployments have no affinity in the pinned upstream manifests,
+  # so adding this full block preserves their existing pod spec. Confirm with kubectl kustomize when bumping.
+  - target:
+      kind: Deployment
+      namespace: tekton-pipelines
+      name: tekton-triggers-webhook|tekton-triggers-core-interceptors
+    patch: |-
+      - op: add
+        path: /spec/template/spec/affinity
+        value:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: karpenter.sh/nodepool
+                      operator: DoesNotExist
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: NotIn
+                      values: [k3s-worker4, k3s-worker5, k3s-worker6]
