@@ -18,7 +18,7 @@ case "$2" in
 esac
 STUB
 chmod +x "$w/bin/gh"
-run() { (cd "$r" && PATH="$w/bin:$PATH" BASE_SHA="$base" PR_NUMBER=1 REPO=o/r LABELS="${LABELS:-}" STATE="${STATE:-none}" bash "$here/check-canary-gate.sh" 2>&1); }
+run() { (cd "$r" && PATH="$w/bin:$PATH" BASE_SHA="$base" HEAD_SHA="${HEAD_SHA:-HEAD}" PR_NUMBER=1 REPO=o/r LABELS="${LABELS:-}" STATE="${STATE:-none}" bash "$here/check-canary-gate.sh" 2>&1); }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 echo y >> "$r/other.txt"; git -C "$r" commit -qam other
 STATE=failure run >/dev/null || fail "refused a PR that does not change the pin"
@@ -36,4 +36,14 @@ STATE=failure run >/dev/null && fail "newTag-only bump after a failed canary pas
 git -C "$r" reset -q --hard "$base"; sed -i 's/^  - newTag:/- newTag:/' "$k"; git -C "$r" commit -qam style
 sed -i "s/b\{40\}/$(printf 'e%.0s' {1..40})/" "$k"; git -C "$r" commit -qam tag2
 STATE=failure run >/dev/null && fail "bump of an unindented '- newTag:' after a failed canary passed"
+# GitHub checks out a synthetic merge ref. A pin changed on the base branch after BASE_SHA
+# must not make an unrelated PR look like a factory-pin PR.
+git -C "$r" reset -q --hard "$base"
+git -C "$r" switch -q -c pr-head
+echo z >> "$r/other.txt"; git -C "$r" commit -qam 'PR changes another file'
+pr_head="$(git -C "$r" rev-parse HEAD)"
+git -C "$r" switch -q -c main-updated "$base"
+sed -i "s/a\{40\}/$(printf 'f%.0s' {1..40})/" "$k"; git -C "$r" commit -qam 'base branch changes factory pin'
+git -C "$r" merge -q --no-ff pr-head -m 'synthetic merge ref'
+STATE=failure HEAD_SHA="$pr_head" run >/dev/null || fail "unrelated PR was gated by a base-branch pin change in the merge ref"
 echo "ok: check-canary-gate.sh"
