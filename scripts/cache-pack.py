@@ -139,6 +139,8 @@ def render():
                     t = t.replace(f"@BYTES_{k.upper()}@", str(int(float(v[:-2]) * 0.8 * 2**30)))
             for k, v in caps.items():
                 t = t.replace(f"@{k}@", v)
+            # cluster DNS and pod CIDR: k3s values unless the zone (another cluster) sets them
+            t = t.replace("@DNS_IP@", spec.get("dns_ip", "10.43.0.10")).replace("@POD_CIDR@", spec.get("pod_cidr", "10.42.0.0/16"))
             t = t.replace("@ZONE@", z).replace("@TITLE@", spec["title"])
             left = sorted(set(re.findall(r"@[A-Z_]+@", t)))
             if left:
