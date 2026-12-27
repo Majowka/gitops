@@ -57,8 +57,8 @@ zones:
       tolerations:
         - {key: dedicated, operator: Equal, value: cache, effect: NoSchedule}
     ips: {hub: 10.0.250.11, gcr: 10.0.250.12, mcr: 10.0.250.13, ghcr: 10.0.250.14, ecr: 10.0.250.15}
-    # ghcr (nginx proxy) skipped: it hardcodes the k3s resolver and pod CIDR and has no consumer here (AKS nodes
-    # take no containerd mirrors); runners use the ghcr_blobs store.
-    skip: [actions_cache, ghcr]
-    # Cache pool OS disk is 128 GB (kubelet evicts below 15% free): limits add up to ~63 GiB.
-    sizes: {hub: 8Gi, gcr: 8Gi, mcr: 8Gi, ghcr_blobs: 12Gi, apt: 3Gi, pypi: 6Gi, npm: 4Gi, go: 4Gi, toolcache: 4Gi, ecr: 6Gi}
+    dns_ip: 10.0.0.10        # kube-dns on AKS (service CIDR 10.0.0.0/16)
+    pod_cidr: 10.244.0.0/16  # AKS overlay pod CIDR
+    skip: [actions_cache]
+    # Cache pool OS disk is 128 GB (kubelet evicts below 15% free): limits add up to ~71 GiB.
+    sizes: {hub: 8Gi, gcr: 8Gi, mcr: 8Gi, ghcr: 8Gi, ghcr_blobs: 12Gi, apt: 3Gi, pypi: 6Gi, npm: 4Gi, go: 4Gi, toolcache: 4Gi, ecr: 6Gi}
