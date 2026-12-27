@@ -197,7 +197,16 @@ spec:
                   burst = 4000
                   drop  = true
                 }
-                forward_to = [loki.write.grafana_cloud.receiver, loki.write.own.receiver]
+                forward_to = [loki.process.cloud_only.receiver, loki.write.own.receiver]
+              }
+
+              // Cluster pod logs go only to the own Loki (7 d retention), see apps/alloy
+              loki.process "cloud_only" {
+                stage.match {
+                  selector = `{namespace=~"kube-system|argocd|monitoring|tekton-pipelines|arc-runners|arc-systems"}`
+                  action   = "drop"
+                }
+                forward_to = [loki.write.grafana_cloud.receiver]
               }
 
               loki.write "grafana_cloud" {
