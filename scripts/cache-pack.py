@@ -126,6 +126,12 @@ def render():
             for key in ("dns_ip", "pod_cidr"):
                 if key not in spec:
                     errors.append(f"{z}: zone with out_root and a ghcr proxy must set {key}")
+        if "dns_ip" in spec:
+            try:
+                if ipaddress.ip_address(spec["dns_ip"]) not in cidr:
+                    errors.append(f"{z}: dns_ip {spec['dns_ip']} outside {cidr}")
+            except ValueError as e:
+                errors.append(f"{z}: dns_ip: {e}")
         # Self-pruning caches must stop below their emptyDir limit, or kubelet evicts the pod and the cache with it.
         caps = {}
         if (errs := size_caps(sizes, caps)):
