@@ -40,6 +40,12 @@
       "description": "ARC runner image — custom image rebuilt weekly; do not track.",
       "matchPackageNames": ["ghcr.io/majowka/arc-runner"],
       "enabled": false
+    },
+    {
+      "description": "Tekton helper images in image-prepull.yaml (busybox shell image, entrypoint) are pinned by the Tekton release args in apps/tekton and move only with a Tekton upgrade (scripts/check-prepull-images.sh). Bumping the DaemonSet alone turns kustomize red (gitops#756).",
+      "matchFileNames": ["apps/ai-factory/manifests/image-prepull.yaml"],
+      "matchPackageNames": ["cgr.dev/chainguard/busybox", "/^ghcr\\.io\\/tektoncd\\/pipeline\\/entrypoint/"],
+      "enabled": false
     }
   ]
 }

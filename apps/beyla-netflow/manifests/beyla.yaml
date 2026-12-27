@@ -118,7 +118,8 @@ spec:
       hostNetwork: true
       hostPID: true
       dnsPolicy: ClusterFirstWithHostNet
-      # Every k3s worker in the cache zones (LDC, Sysclay, KRA Karpenter VMs); control plane left out.
+      # Every worker in the cache zones, including KRA's dedicated cache node
+      # (cache=kra), which may not have a topology zone label.
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -126,11 +127,14 @@ spec:
               - matchExpressions:
                   - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay, kra]}
                   - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+              - matchExpressions:
+                  - {key: cache, operator: In, values: [kra]}
+                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
       tolerations:
         - {operator: Exists, effect: NoSchedule}
       containers:
         - name: beyla
-          image: docker.io/grafana/beyla:3.46.0
+          image: docker.io/grafana/beyla:3.47.0
           env:
             - {name: BEYLA_CONFIG_PATH, value: /config/beyla-config.yml}
           securityContext:

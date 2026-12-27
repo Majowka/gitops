@@ -15,17 +15,24 @@ spec:
   source:
     repoURL: ghcr.io/skyhook-io/charts
     chart: radar
-    targetRevision: "1.23.1"
+    targetRevision: "1.24.1"
     helm:
       values: |
         image:
           repository: ghcr.io/skyhook-io/radar
           # Przypięte do wersji. Digest nie wejdzie: chart składa image jako repo:tag i
           # robi semverCompare na tagu, więc "1.23.1@sha256:..." wywala render.
-          # Digest 1.23.1 (index) do weryfikacji:
-          # sha256:2d32004cdf0674ba9dd0590ff904eb6e4ccc9a725f4fb605ef208de2bd428bd9
-          tag: "1.23.1"
+          tag: "1.24.1"
         replicaCount: 1
+        # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie (jak apps/radar-ts).
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: karpenter.sh/nodepool
+                      operator: DoesNotExist
         # bez auth Radar odrzuca obce hosty; dopuszczamy tylko adres z mostka Tailscale (apps/radar-ts)
         allowedHosts:
           - radar.tail07246.ts.net

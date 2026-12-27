@@ -28,6 +28,14 @@ spec:
       namespace: ai-factory
       jsonPointers:
         - /data/items
+    # Reloader (configmap.reloader.stakater.com/reload on run-dispatcher, manifests/kustomization.yaml) writes this annotation into the pod template
+    # after a restart; a self-heal would revert it and roll the Deployment back.
+    - group: apps
+      kind: Deployment
+      name: run-dispatcher
+      namespace: ai-factory
+      jqPathExpressions:
+        - '.spec.template.metadata.annotations["reloader.stakater.com/last-reloaded-from"]'
   syncPolicy:
     automated:
       prune: true

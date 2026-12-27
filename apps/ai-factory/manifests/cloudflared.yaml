@@ -26,6 +26,14 @@ spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       affinity:
+        nodeAffinity:
+          # Nie na wezlach Karpentera (KRA, HDD): wezel z takim podem nie jest pusty, wiec WhenEmpty go nie zdejmie.
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: karpenter.sh/nodepool
+                    operator: DoesNotExist
         # One replica per node (host network: the metrics port is taken on the node).
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -40,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: cloudflared
-          image: cloudflare/cloudflared:2026.12.0
+          image: cloudflare/cloudflared:2026.12.2
           args: ["tunnel", "--no-autoupdate", "--protocol", "quic", "--metrics", "127.0.0.1:20241", "run"]
           env:
             - name: TUNNEL_TOKEN
