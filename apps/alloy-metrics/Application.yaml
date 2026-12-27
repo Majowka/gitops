@@ -80,19 +80,19 @@ spec:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_PASSWORD
-                  optional: false
+                  optional: true
             - name: PROM_OWN_URL
               valueFrom:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_URL
-                  optional: false
+                  optional: true
             - name: PROM_OWN_USER
               valueFrom:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_USER
-                  optional: false
+                  optional: true
           # OTLP from the node's Beyla (apps/beyla-netflow)
           extraPorts:
             - name: otlp-http
@@ -434,10 +434,10 @@ spec:
                   cluster = "k3s",
                 }
                 endpoint {
-                  // PROM_OWN_URL is the gateway base URL; append the Mimir push API path here.
-                  url = sys.env("PROM_OWN_URL") + "/api/v1/push"
+                  // Missing Secret disables only this sink; Grafana Cloud has an independent receiver.
+                  url = coalesce(sys.env("PROM_OWN_URL"), "http://127.0.0.1:1") + "/api/v1/push"
                   basic_auth {
-                    username = sys.env("PROM_OWN_USER")
+                    username = coalesce(sys.env("PROM_OWN_USER"), "disabled")
                     password = sys.env("PROM_OWN_PASSWORD")
                   }
                 }
