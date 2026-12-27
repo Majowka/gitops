@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: kra-ebpf-packets
+  name: kra-ebpf-flow
   namespace: monitoring
 data:
   beyla.yml: |
@@ -17,7 +17,7 @@ data:
     otel_metrics_export:
       endpoint: http://127.0.0.1:14318
       protocol: http/protobuf
-      interval: 5s
+      interval: 30s
     attributes:
       kubernetes:
         enable: true
@@ -68,24 +68,30 @@ data:
       verbosity = "detailed"
     }
 ---
-apiVersion: batch/v1
-kind: Job
+apiVersion: apps/v1
+kind: DaemonSet
 metadata:
-  name: kra-ebpf-packets
+  name: kra-ebpf-flow
   namespace: monitoring
 spec:
-  # Bound detailed flow logging to a single test window; retain the Job for log reads.
-  activeDeadlineSeconds: 1200
-  backoffLimit: 0
+  selector:
+    matchLabels:
+      app: kra-ebpf-flow
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
   template:
     metadata:
       labels:
-        app: kra-ebpf-packets
+        app: kra-ebpf-flow
     spec:
-      restartPolicy: Never
       nodeSelector:
-        kubernetes.io/hostname: kamil-poc-zg9xq
+        kubernetes.io/os: linux
         topology.kubernetes.io/zone: kra
+      tolerations:
+        - operator: Exists
+          effect: NoSchedule
       serviceAccountName: beyla-netflow
       hostNetwork: true
       hostPID: true
@@ -121,4 +127,4 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: kra-ebpf-packets
+            name: kra-ebpf-flow
