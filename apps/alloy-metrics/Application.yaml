@@ -80,19 +80,19 @@ spec:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_PASSWORD
-                  optional: true
+                  optional: false
             - name: PROM_OWN_URL
               valueFrom:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_URL
-                  optional: true
+                  optional: false
             - name: PROM_OWN_USER
               valueFrom:
                 secretKeyRef:
                   name: mimir-own-alloy-metrics
                   key: PROM_OWN_USER
-                  optional: true
+                  optional: false
           # OTLP from the node's Beyla (apps/beyla-netflow)
           extraPorts:
             - name: otlp-http
@@ -434,10 +434,9 @@ spec:
                   cluster = "k3s",
                 }
                 endpoint {
-                  // Secret values are optional so a missing Mimir secret cannot prevent Alloy startup.
-                  url = coalesce(sys.env("PROM_OWN_URL"), "https://loki.majowka.me/api/v1/push")
+                  url = sys.env("PROM_OWN_URL")
                   basic_auth {
-                    username = coalesce(sys.env("PROM_OWN_USER"), "alloy-metrics")
+                    username = sys.env("PROM_OWN_USER")
                     password = sys.env("PROM_OWN_PASSWORD")
                   }
                 }
