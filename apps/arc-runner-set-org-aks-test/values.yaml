@@ -26,11 +26,8 @@
 # orgs/majowka/actions/runner-groups`) instead of reusing a different
 # name in the same group.
 #
-# GitHub-side identity otherwise copied verbatim from arc-runner-set-org
-# (githubConfigUrl, scaleSetLabels) so GitHub pools jobs for `runs-on:
-# [self-hosted, builder-org]` across both clusters' listeners (assignment
-# race, whichever cluster has a free runner first — GitHub does not
-# support priority/preference between them, confirmed in the same doc).
+# GitHub-side identity otherwise copied from arc-runner-set-org (githubConfigUrl); the production sets pool `runs-on: [self-hosted, builder-org]`
+# across both clusters, this test set does NOT (no scaleSetLabels, see below).
 # "aks-burst" naming elsewhere (Application names, SA names) is kept as
 # named already and unaffected by this fix — only the GitHub-side
 # runnerScaleSetName/runnerGroup identity changes here, not cluster-local
@@ -53,8 +50,9 @@ githubConfigUrl: "https://github.com/majowka"
 githubConfigSecret: "arc-github-secret-org"
 runnerGroup: "arc-org-pool-azure"
 runnerScaleSetName: "aks-cache-test"
-scaleSetLabels:
-  - aks-cache-test
+# No scaleSetLabels on purpose (differs from aks-burst, which sets [self-hosted, builder-org]): this temporary set is matched only by `runs-on: aks-cache-test`
+# (the scale set name, ARC default mode). With scaleSetLabels: [aks-cache-test] the E2E jobs stayed queued with no assignment (2026-12-27); this change is the
+# test of whether name-only matching works. The behaviour is not verified yet.
 # maxRunners = 12 (2026-11-04). Pool capacity: Spot `burst` is capped by the
 # Azure LowPriorityCores quota (20 vCPU = 2 x D8as_v5 nodes), and the
 # on-demand pool `burstod` (D8as_v5, max 4 nodes, tf-azure#85 + the
@@ -67,7 +65,7 @@ scaleSetLabels:
 # capacity (a batch above quota failed the whole scale-up atomically).
 #
 # NOTE: this is not an overflow-only pool gated on k3s-arc-org's load. Both
-# scale sets share the same GitHub labels/runner group, so GitHub assigns
+# production scale sets share the same GitHub labels/runner group, so GitHub assigns
 # each queued job to whichever cluster's listener has a free runner first -
 # a race, not a deterministic "AKS only picks up jobs when on-prem is full"
 # arrangement. Whether a given job lands on-prem or on AKS is not
