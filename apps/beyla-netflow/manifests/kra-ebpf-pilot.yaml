@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: kra-ebpf-pilot
+  name: kra-ebpf-bytes
   namespace: monitoring
 data:
   beyla.yml: |
@@ -12,15 +12,44 @@ data:
       protocols: [TCP, UDP]
       cache_active_timeout: 5s
       cache_max_flows: 5000
-      print_flows: true
+    metrics:
+      features: [network, network_flow_packets]
+    otel_metrics_export:
+      endpoint: http://127.0.0.1:14318
+      protocol: http/protobuf
+      interval: 5s
     attributes:
       kubernetes:
         enable: true
+      select:
+        'beyla.network.flow.*':
+          include:
+            - src.address
+            - dst.address
+            - src.port
+            - dst.port
+            - transport
+            - k8s.src.name
+            - k8s.src.namespace
+            - k8s.dst.name
+            - k8s.dst.namespace
+  receiver.alloy: |
+    otelcol.receiver.otlp "pilot" {
+      http {
+        endpoint = "127.0.0.1:14318"
+      }
+      output {
+        metrics = [otelcol.exporter.debug.pilot.input]
+      }
+    }
+    otelcol.exporter.debug "pilot" {
+      verbosity = "detailed"
+    }
 ---
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: kra-ebpf-pilot
+  name: kra-ebpf-bytes
   namespace: monitoring
 spec:
   # Bound detailed flow logging to a single test window; retain the Job for log reads.
@@ -29,7 +58,7 @@ spec:
   template:
     metadata:
       labels:
-        app: kra-ebpf-pilot
+        app: kra-ebpf-bytes
     spec:
       restartPolicy: Never
       nodeSelector:
@@ -39,6 +68,21 @@ spec:
       hostNetwork: true
       hostPID: true
       dnsPolicy: ClusterFirstWithHostNet
+      initContainers:
+        - name: receiver
+          image: docker.io/grafana/alloy:v1.23.0
+          restartPolicy: Always
+          args:
+            - run
+            - --stability.level=experimental
+            - --server.http.listen-addr=127.0.0.1:14319
+            - --storage.path=/tmp/alloy
+            - /config/receiver.alloy
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 150m, memory: 192Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
       containers:
         - name: beyla
           image: docker.io/grafana/beyla:3.47.0
@@ -54,4 +98,4 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: kra-ebpf-pilot
+            name: kra-ebpf-bytes
