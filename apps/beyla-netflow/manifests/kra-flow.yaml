@@ -86,6 +86,14 @@ data:
         return (ipaddress.ip_address(src), port(2), ipaddress.ip_address(dst), port(3), proto[1][0])
 
 
+    def receive(sock):
+        """Datagram netlink; obcięty to błąd, bo brakujących wpisów nie widać po samych długościach."""
+        data, _, flags, _ = sock.recvmsg(1 << 16)
+        if flags & socket.MSG_TRUNC:
+            raise OSError("netlink: obcięty datagram")
+        return data
+
+
     def parse_messages(data):
         """(typ, id, orig, reply, bajty_orig, bajty_reply) dla każdego wpisu conntrack."""
         while len(data) >= 16:
@@ -234,7 +242,7 @@ data:
                 sock.send(struct.pack("=IHHIIBBBBI48x", 72, 20, 0x301, 1, 0, family, 6, 2, 0, 0xFFFFFFFF))
                 done = False
                 while not done:
-                    data = sock.recv(1 << 16)
+                    data = receive(sock)
                     while len(data) >= 16:
                         length, kind, flags = struct.unpack_from("=IHH", data)
                         if flags & 0x10 or not 16 <= length <= len(data) or (kind == 2 and length < 20):
@@ -499,6 +507,7 @@ data:
         threading.Thread(target=sniff_names, args=(["cni0", uplink], names, sni), daemon=True).start()
         events = netlink(1 << 2)                                # grupa DESTROY
         dump = netlink(0)
+        dump.settimeout(5)                                      # zgubiony NLMSG_DONE nie zawiesza pętli
         book = Accounting(kube, names)
         request = struct.pack("=IHHIIBBH", 20, (1 << 8) | 1, 0x301, 1, 0, 0, 0, 0)
         started, next_poll, first_poll = time.time(), 0.0, True
@@ -513,7 +522,7 @@ data:
                 if not select.select([events], [], [], 0)[0]:
                     return True
                 try:
-                    data = events.recv(1 << 16)
+                    data = receive(events)
                 except OSError:
                     counts["lost_events"] += 1       # przepełniony bufor zdarzeń
                     continue
@@ -536,7 +545,15 @@ data:
                 dump.send(request)
                 alive, done, failed, uncounted = set(), False, None, 0
                 while not done:
-                    for kind, ident, orig, reply, first, second in parse_messages(dump.recv(1 << 16)):
+                    try:
+                        data = receive(dump)
+                    except OSError as error:            # reszta zrzutu zostałaby w gnieździe: otwieramy nowe
+                        failed = str(error)
+                        dump.close()
+                        dump = netlink(0)
+                        dump.settimeout(5)
+                        break
+                    for kind, ident, orig, reply, first, second in parse_messages(data):
                         if kind == -1:
                             failed = "przerwany (NLM_F_DUMP_INTR)"
                             continue
@@ -597,7 +614,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "522e1449ab4a"
+        config-revision: "1d10ac8a18c7"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
