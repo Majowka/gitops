@@ -9,7 +9,8 @@ set -euo pipefail
 k=apps/ai-factory/manifests/kustomization.yaml
 base="${BASE_SHA:?BASE_SHA}"
 head="${HEAD_SHA:-HEAD}"
-pin_changed="$(git diff "$base" "$head" -U0 -- "$k" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:)' || true)"
+diff="$(git diff "$base" "$head" -U0 -- "$k")"
+pin_changed="$(printf '%s\n' "$diff" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:)' || true)"
 [ -n "$pin_changed" ] || { echo "ok: the PR does not change the factory pin, no canary gate"; exit 0; }
 labels="$(gh api "repos/${REPO:?REPO}/issues/${PR_NUMBER:?PR_NUMBER}" --jq '[.labels[].name] | join(" ")' 2>/dev/null || { echo "warning: could not read the labels of the PR, canary-skip not honoured" >&2; true; })"
 case " $labels " in *" canary-skip "*) echo "ok: label canary-skip, the canary gate is skipped"; exit 0 ;; esac

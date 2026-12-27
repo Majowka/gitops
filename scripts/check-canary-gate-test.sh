@@ -24,6 +24,7 @@ echo y >> "$r/other.txt"; git -C "$r" commit -qam other
 STATE=failure run >/dev/null || fail "refused a PR that does not change the pin"
 sed -i "s/a\{40\}/$(printf 'c%.0s' {1..40})/" "$k"; git -C "$r" commit -qam bump
 STATE=failure run >/dev/null && fail "pin bump after a failed canary passed"
+STATE=failure TEST_HEAD_SHA=not-a-commit run >/dev/null 2>&1 && fail "gate failed open for an unresolvable HEAD_SHA"
 STATE=error run >/dev/null && fail "pin bump after an errored canary passed"
 STATE=success run >/dev/null || fail "pin bump after a good canary refused"
 STATE=none run >/dev/null || fail "pin bump without any canary status refused"
