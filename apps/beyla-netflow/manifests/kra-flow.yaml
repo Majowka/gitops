@@ -416,6 +416,15 @@ data:
             if orig[4] == 6:
                 self.names.pop(orig[:4], None)
 
+        def closed(self, ident, orig, reply, first, second, starting, counts):
+            """Zdarzenie zamknięcia. Przy starcie bez licznika początkowego nie liczymy całego życia
+            połączenia; pominięte zdarzenia są widoczne w statusie."""
+            if first is not None and (not starting or (ident, orig) in self.seen):
+                self.add(ident, orig, reply, first, second, closed=True)
+                return
+            counts["closed_uncounted" if first is None else "closed_at_start"] += 1
+            self.forget(ident, orig)
+
         def add(self, ident, orig, reply, first, second, closed):
             key = (ident, orig)
             before_first, before_second, what = self.seen.get(key) or (0, 0, None)
@@ -480,26 +489,20 @@ data:
         counts = collections.Counter()      # lost_events, closed_uncounted
         uncounted = 0
 
-        def drain():
-            """Przeczytaj wszystkie czekające zdarzenia zamknięcia."""
-            for _ in range(1000):
+        def drain(batches=1000):
+            """Przeczytaj czekające zdarzenia zamknięcia; True, gdy kolejka jest pusta."""
+            for _ in range(batches):
                 if not select.select([events], [], [], 0)[0]:
-                    return
+                    return True
                 try:
                     data = events.recv(1 << 16)
                 except OSError:
                     counts["lost_events"] += 1       # przepełniony bufor zdarzeń
                     continue
                 for _, ident, orig, reply, first, second in parse_messages(data):
-                    if not ident:
-                        continue
-                    # przy starcie nie znamy licznika początkowego: nie liczymy całego życia połączenia
-                    if first is None or (first_poll and (ident, orig) not in book.seen):
-                        if first is None:
-                            counts["closed_uncounted"] += 1
-                        book.forget(ident, orig)
-                    else:
-                        book.add(ident, orig, reply, first, second, closed=True)
+                    if ident:
+                        book.closed(ident, orig, reply, first, second, first_poll, counts)
+            return False
 
         while True:
             if time.monotonic() >= next_poll:
@@ -535,10 +538,11 @@ data:
                             book.baseline(ident, orig, reply, first, second)
                         else:
                             book.add(ident, orig, reply, first, second, closed=False)
-                drain()
+                # przy starcie czytamy do końca: zdarzenie przeczytane później byłoby liczone od zera
+                emptied = drain(100000 if first_poll else 1000)
                 if failed:
                     log(kind="error", error=f"zrzut conntrack: {failed}")
-                else:
+                elif emptied:
                     book.expire(alive)
                     first_poll = False
             if select.select([events], [], [], max(0.0, min(1.0, next_poll - time.monotonic())))[0]:
@@ -574,7 +578,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "03a5ab13602f"
+        config-revision: "33c48d96ebdb"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
