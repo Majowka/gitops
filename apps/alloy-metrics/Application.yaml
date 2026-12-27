@@ -318,8 +318,9 @@ spec:
               // Cache vs internet per DC (dashboard "cache-traffic", grafana/gen_cache_traffic.py in the infrastructure repo).
               // (1) Network flows from this node's Beyla (apps/beyla-netflow), pushed over OTLP to the node-local Alloy (Service
               // with internalTrafficPolicy Local). Beyla aggregates by CIDR, no addresses. Keep inbound traffic to nodes/pods,
-              // cache Service replies to pods, and public IPv4 egress from pods. Pod egress is normalized to avoid ephemeral
-              // runner-name churn; host uplink totals are collected separately by the unix netdev exporter below.
+              // cache Service replies to pods, and public IPv4 internet egress from pods. Known public DC/mesh/admin CIDRs
+              // are intentionally excluded. Pod egress is normalized to avoid ephemeral runner-name churn; host uplink
+              // totals are collected separately by the unix netdev exporter below.
               otelcol.receiver.otlp "beyla" {
                 http {
                   endpoint = "0.0.0.0:4318"
@@ -347,13 +348,14 @@ spec:
                   regex         = "(?:(?:0\\.0\\.0\\.0/0|185\\.242\\.32\\.0/22|87\\.205\\.14\\.224/32|20\\.52\\.52\\.88/32);(?:172\\.16\\.110\\.0/24|185\\.242\\.32\\.0/22|10\\.99\\.0\\.0/16|10\\.42\\.0\\.0/16);.*|10\\.43\\.0\\.0/16;10\\.42\\.0\\.0/16;(?:registry-cache.*|[a-z0-9]+-cache-[a-z0-9-]+)|10\\.42\\.0\\.0/16;0\\.0\\.0\\.0/0;.*)"
                   action        = "keep"
                 }
-                // Aggregate Internet-bound pod flows by namespace, not ephemeral runner/pod name.
+                // Aggregate Internet-bound pod flows by namespace, not ephemeral runner/pod name. Beyla's more-specific
+                // public DC/mesh/admin CIDRs do not match the /0 branch above and remain excluded from this series.
                 rule {
                   source_labels = ["src_cidr", "dst_cidr"]
                   separator     = ";"
                   regex         = "10\\.42\\.0\\.0/16;0\\.0\\.0\\.0/0"
                   target_label  = "k8s_src_owner_name"
-                  replacement   = "pod-egress"
+                  replacement   = "pod-internet-egress"
                 }
                 rule {
                   target_label = "node"

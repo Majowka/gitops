@@ -8,7 +8,8 @@ Measure internet-bound traffic from K3s workloads and reconcile workload-level f
 
 - Run Beyla on every eligible K3s node, including control-plane nodes and nodes without topology labels.
 - Keep the existing CIDR-aggregated cache and inbound flow series.
-- Export public IPv4 pod egress from the K3s pod CIDR (`10.42.0.0/16`) to Alloy. Aggregate it by node, namespace, and transport. Replace the source owner name with a constant for this series so ephemeral runner names do not create churn. Do not export pod names or public destination IPs.
+- Export public IPv4 internet egress from the K3s pod CIDR (`10.42.0.0/16`) to Alloy. Aggregate it by node, namespace, and transport. Replace the source owner name with a constant for this series so ephemeral runner names do not create churn. Do not export pod names or public destination IPs.
+- Exclude the more-specific public ranges `185.242.32.0/22` (Sysclay/DC), `87.205.14.224/32` (LDC egress/Tailscale), and `20.52.52.88/32` (admin workstation/Tailscale) from internet egress. They are known mesh/admin destinations even though their addresses are globally routable.
 - Use Alloy's built-in Unix exporter with only the `netdev` collector to export `node_network_transmit_bytes_total` for each interface. Mount host `/proc` and `/sys` read-only. This is a node-level reference counter; it includes non-internet traffic and must not be summed across virtual and physical interfaces.
 - Send the new series through the existing Grafana Cloud metrics destination. This stage does not change the cache dashboard or route metrics to another backend.
 
@@ -16,7 +17,7 @@ Measure internet-bound traffic from K3s workloads and reconcile workload-level f
 
 1. Sync the GitOps Application and confirm one Beyla and one Alloy metrics pod are Ready on every K3s node, including all control-plane nodes.
 2. Confirm Alloy's exporter is healthy and `node_network_transmit_bytes_total` is present with `node` and `device` labels for each node interface.
-3. Generate a controlled public IPv4 request from a test pod and confirm the corresponding `beyla_network_flow_bytes` series increments with the test namespace, node, and transport. Confirm cache and inbound series still arrive.
+3. Generate a controlled public IPv4 request from a test pod and confirm the corresponding `beyla_network_flow_bytes` series increments with the test namespace, node, and transport. Confirm requests to the known public DC/mesh/admin ranges do not enter the internet series, and cache/inbound series still arrive.
 4. Compare the node's interface counter deltas with router NetFlow/IPFIX for the same interval. Identify the actual uplink device per node and document expected differences caused by internal traffic, retransmissions, and observation points.
 5. Only after these checks, add dashboard panels and alerts for egress totals and gaps.
 
@@ -43,7 +44,7 @@ Measure internet-bound traffic from K3s workloads and reconcile workload-level f
 - The source metric is aggregated by namespace, not `run_id` or individual runner pod.
 - Host network counters include all transmitted traffic on each interface; they are not an internet-only counter. Router flow reconciliation and interface inventory are needed to identify the public uplink and calculate the internet total.
 - Host-network pods and pre-start image pulls are visible only in host/interface totals in this stage.
-- A public Tailscale peer not listed in the CIDR table can be counted as internet traffic until the peer address is added.
+- A public Tailscale peer not listed in the CIDR table can be counted as internet traffic until the peer address is added. The three known public DC/mesh/admin ranges listed above are already excluded.
 
 ## References
 
