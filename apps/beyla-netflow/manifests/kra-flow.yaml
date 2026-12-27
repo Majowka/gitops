@@ -195,24 +195,27 @@ data:
 
 
     def processes():
-        """(protokół, port lokalny) -> nazwa procesu z hosta."""
+        """Gniazdo hosta -> (nazwa procesu, i-węzły). TCP: (6, port lokalny, port zdalny), UDP: (17, port lokalny, 0)."""
         inodes = {}
         for proto, name in ((6, "tcp"), (6, "tcp6"), (17, "udp"), (17, "udp6")):
             try:
                 with open(f"/proc/net/{name}", encoding="utf-8") as handle:
                     for line in list(handle)[1:]:
                         word = line.split()
-                        inodes[f"socket:[{word[9]}]"] = (proto, int(word[1].rsplit(":", 1)[1], 16))
+                        lport, rport = (int(end.rsplit(":", 1)[1], 16) for end in word[1:3])
+                        inodes[f"socket:[{word[9]}]"] = (proto, lport, rport if proto == 6 else 0)
             except OSError:
                 continue
         found = {}
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
                 for fd in os.listdir(f"/proc/{pid}/fd"):
-                    key = inodes.get(os.readlink(f"/proc/{pid}/fd/{fd}"))
-                    if key and key not in found:
-                        with open(f"/proc/{pid}/comm", encoding="utf-8") as handle:
-                            found[key] = handle.read().strip()
+                    inode = os.readlink(f"/proc/{pid}/fd/{fd}")
+                    if key := inodes.get(inode):
+                        if key not in found:
+                            with open(f"/proc/{pid}/comm", encoding="utf-8") as handle:
+                                found[key] = (handle.read().strip(), set())
+                        found[key][1].add(inode)
             except OSError:
                 continue
         return found
@@ -350,7 +353,7 @@ data:
             self.rows = collections.defaultdict(lambda: [0, 0])
             self.local = set()
             self.missing = collections.Counter()
-            self.procs = None           # spis gniazd, odnawiany co zrzut
+            self.procs, self.before = {}, {}   # spis gniazd z bieżącego i poprzedniego zrzutu
 
         def describe(self, orig, reply, live=True):
             """(kto, strefa, cel, port, proto, lokalny_to_nadawca) albo None dla ruchu nieliczonego."""
@@ -374,9 +377,7 @@ data:
             if not who:
                 name = "?"          # po zamknięciu port mógł już przejść do innego procesu
                 if live:
-                    if self.procs is None:
-                        self.procs = processes()
-                    name = self.procs.get((proto, lport), "?")
+                    name = self.owner(proto, lport, rport, sends)
                 who = f"host/{name}"
             zone, peer = "internet", str(remote)
             if remote in PODS:
@@ -400,12 +401,23 @@ data:
             port = rport if rport < 32768 or lport >= 32768 else lport
             return who, zone, peer, port, proto, sends
 
+        def owner(self, proto, lport, rport, sends):
+            """Proces, który na pewno ma to połączenie, albo "?"."""
+            if proto == 6:          # para portów; połączenie przychodzące może jeszcze czekać na gnieździe nasłuchu
+                found = self.procs.get((6, lport, rport)) or (None if sends else self.procs.get((6, lport, 0)))
+                return found[0] if found else "?"
+            # UDP nie wskazuje drugiej strony: port mógł właśnie przejść do innego procesu, więc
+            # ufamy tylko gniazdu, które istniało już przy poprzednim zrzucie
+            now, old = self.procs.get((proto, lport, 0)), self.before.get((proto, lport, 0))
+            return now[0] if now and old and now[1] & old[1] else "?"
+
         def expire(self, alive):
             """Wpis znika ze zrzutu, zanim przeczytamy jego zdarzenie zamknięcia, więc czekamy 3 zrzuty."""
             for key in [k for k in self.seen if k not in alive]:
                 self.missing[key] += 1
                 if self.missing[key] >= 3:
                     del self.seen[key], self.missing[key]
+                    self.names.pop(key[1][:4], None)
             for key in [k for k in self.missing if k in alive or k not in self.seen]:
                 del self.missing[key]
 
@@ -415,6 +427,7 @@ data:
 
         def forget(self, ident, orig):
             self.seen.pop((ident, orig), None)
+            self.names.pop(orig[:4], None)      # nazwa nie przechodzi na następne połączenie o tej krotce
 
         def closed(self, ident, orig, reply, first, second, starting, counts):
             """Zdarzenie zamknięcia. Przy starcie bez licznika początkowego nie liczymy całego życia
@@ -437,7 +450,9 @@ data:
                 if not sends:
                     out, into = into, out
                 if out > 0 or into > 0:
-                    if not name and zone == "internet" and proto == 6:      # SNI jest z TCP
+                    # SNI jest z TCP. Przy zamknięciu znanego już połączenia bez nazwy jej nie bierzemy:
+                    # mogła przyjść z ClientHello następnego połączenia o tej samej krotce
+                    if not name and zone == "internet" and proto == 6 and not (closed and key in self.seen):
                         # zdejmujemy: nazwa należy do tego połączenia, nie do następnego o tej krotce
                         name = self.names.pop(orig[:4], None)
                     row = self.rows[(who, zone, name or peer, port, proto)]
@@ -511,7 +526,8 @@ data:
             if time.monotonic() >= next_poll:
                 next_poll = time.monotonic() + POLL
                 kube.refresh_nodes()
-                book.local, book.procs = local_addresses(), None
+                book.local = local_addresses()
+                book.before, book.procs = book.procs, processes()
                 try:
                     tcp = socket_bytes()
                 except OSError as error:
@@ -581,7 +597,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "3dc8c61c2585"
+        config-revision: "522e1449ab4a"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
