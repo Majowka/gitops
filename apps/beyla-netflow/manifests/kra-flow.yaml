@@ -130,7 +130,7 @@ data:
                 return None
             address = str(ip)
             age = time.monotonic() - self.pods_at
-            if age > 300 or (address not in self.pods and age > 15):
+            if age > 15:
                 self.pods_at = time.monotonic()
                 query = urllib.parse.urlencode({"fieldSelector": f"spec.nodeName={NODE}"})
                 try:
@@ -178,6 +178,11 @@ data:
                     previous = word[1]
                 elif word[:3] == ["/32", "host", "LOCAL"] and previous:
                     found.add(ipaddress.ip_address(previous))
+        try:
+            with open("/proc/net/if_inet6", encoding="utf-8") as handle:
+                found.update(ipaddress.ip_address(bytes.fromhex(line.split()[0])) for line in handle)
+        except FileNotFoundError:
+            pass
         return found
 
 
@@ -221,7 +226,9 @@ data:
                     data = sock.recv(1 << 16)
                     while len(data) >= 16:
                         length, kind = struct.unpack_from("=IH", data)
-                        if kind in (2, 3) or length < 16:
+                        if kind == 2:
+                            raise OSError(f"sock_diag: netlink errno {-struct.unpack_from('=i', data, 16)[0]}")
+                        if kind == 3 or length < 16:
                             done = True
                             break
                         body, data = data[16:length], data[(length + 3) & ~3:]
@@ -317,10 +324,13 @@ data:
                     state["sockets"] = len(sockets)
                     continue
                 name = server_name(data)
-                if name and len(data) >= 34:
+                if name:
                     if len(names) > 20000:
                         names.clear()
-                    names[str(ipaddress.ip_address(data[30:34]))] = name
+                    tcp = 14 + (data[14] & 15) * 4
+                    sport, dport = struct.unpack_from("!HH", data, tcp)
+                    names[(ipaddress.ip_address(data[26:30]), sport,
+                           ipaddress.ip_address(data[30:34]), dport)] = name
 
 
     class Accounting:
@@ -330,7 +340,7 @@ data:
             self.rows = collections.defaultdict(lambda: [0, 0])
             self.local = set()
             self.missing = collections.Counter()
-            self.procs = {}
+            self.procs = None           # spis gniazd, odnawiany co zrzut
 
         def describe(self, orig, reply):
             """(kto, strefa, cel, port, proto, lokalny_to_nadawca) albo None dla ruchu nieliczonego."""
@@ -352,7 +362,7 @@ data:
             if not who and ours:
                 who = f"pod/{local}"               # pod zniknął, zanim poznaliśmy nazwę
             if not who:
-                if (proto, lport) not in self.procs:
+                if self.procs is None:
                     self.procs = processes()
                 who = f"host/{self.procs.get((proto, lport), '?')}"
             zone, peer = "internet", str(remote)
@@ -378,34 +388,37 @@ data:
             return who, zone, peer, port, proto, sends
 
         def expire(self, alive):
-            """Wpis znika ze zrzutu, zanim przeczytamy jego zdarzenie zamknięcia, więc czekamy 3 zrzuty.
-            Wcześniejsze skasowanie liczyłoby całe życie połączenia drugi raz."""
-            for ident in [i for i in self.seen if i not in alive]:
-                self.missing[ident] += 1
-                if self.missing[ident] >= 3:
-                    del self.seen[ident], self.missing[ident]
-            for ident in [i for i in self.missing if i in alive or i not in self.seen]:
-                del self.missing[ident]
+            """Wpis znika ze zrzutu, zanim przeczytamy jego zdarzenie zamknięcia, więc czekamy 3 zrzuty."""
+            for key in [k for k in self.seen if k not in alive]:
+                self.missing[key] += 1
+                if self.missing[key] >= 3:
+                    del self.seen[key], self.missing[key]
+            for key in [k for k in self.missing if k in alive or k not in self.seen]:
+                del self.missing[key]
+
+        def baseline(self, ident, orig, reply, first, second):
+            """Zapamiętaj liczniki bez liczenia: to ruch sprzed startu albo sprzed pierwszego odczytu."""
+            self.seen[(ident, orig)] = (first, second, self.describe(orig, reply))
 
         def add(self, ident, orig, reply, first, second, closed):
-            previous = self.seen.get(ident)
-            if previous is None:
-                previous = (0, 0, self.describe(orig, reply))
-            before_first, before_second, what = previous
+            key = (ident, orig)
+            before_first, before_second, what = self.seen.get(key) or (0, 0, None)
+            if not what:      # także ponownie: metadane węzłów mogły jeszcze nie być znane
+                what = self.describe(orig, reply)
             if what:
                 who, zone, peer, port, proto, sends = what
                 out, into = first - before_first, second - before_second
                 if not sends:
                     out, into = into, out
                 if out > 0 or into > 0:
-                    name = self.names.get(peer) if zone == "internet" else None
+                    name = self.names.get(orig[:4]) if zone == "internet" else None
                     row = self.rows[(who, zone, name or peer, port, proto)]
                     row[0] += max(0, out)
                     row[1] += max(0, into)
             if closed:
-                self.seen.pop(ident, None)
+                self.seen.pop(key, None)
             else:
-                self.seen[ident] = (first, second, what)
+                self.seen[key] = (first, second, what)
 
         def flush(self, start, errors):
             rows = sorted(self.rows.items(), key=lambda item: -sum(item[1]))
@@ -445,55 +458,81 @@ data:
         dump = netlink(0)
         book = Accounting(kube, names)
         request = struct.pack("=IHHIIBBH", 20, (1 << 8) | 1, 0x301, 1, 0, 0, 0, 0)
-        started, next_poll, lost, first_poll = time.time(), 0.0, 0, True
+        started, next_poll, first_poll = time.time(), 0.0, True
         links = (uplink, "tailscale0")
-        before, uncounted = interface_bytes(links), 0
+        before = interface_bytes(links)
+        counts = collections.Counter()      # lost_events, closed_uncounted
+        uncounted = 0
+
+        def drain():
+            """Przeczytaj wszystkie czekające zdarzenia zamknięcia."""
+            for _ in range(1000):
+                if not select.select([events], [], [], 0)[0]:
+                    return
+                try:
+                    data = events.recv(1 << 16)
+                except OSError:
+                    counts["lost_events"] += 1       # przepełniony bufor zdarzeń
+                    continue
+                for _, ident, orig, reply, first, second in parse_messages(data):
+                    if not ident:
+                        continue
+                    # przy starcie nie znamy licznika początkowego: nie liczymy całego życia połączenia
+                    if first is None or (first_poll and (ident, orig) not in book.seen):
+                        if first is None:
+                            counts["closed_uncounted"] += 1
+                        book.seen.pop((ident, orig), None)
+                    else:
+                        book.add(ident, orig, reply, first, second, closed=True)
+
         while True:
             if time.monotonic() >= next_poll:
                 next_poll = time.monotonic() + POLL
                 kube.refresh_nodes()
-                book.local = local_addresses()
+                book.local, book.procs = local_addresses(), None
+                try:
+                    tcp = socket_bytes()
+                except OSError as error:
+                    tcp = {}
+                    log(kind="error", error=str(error))
                 dump.send(request)
-                alive, done = set(), False
-                tcp, uncounted = socket_bytes(), 0
+                alive, done, failed, uncounted = set(), False, False, 0
                 while not done:
                     for kind, ident, orig, reply, first, second in parse_messages(dump.recv(1 << 16)):
                         if kind in (2, 3):
-                            done = True
-                        elif ident:
-                            alive.add(ident)
-                            baseline = first_poll   # liczniki sprzed startu nie należą do tego okna
+                            done, failed = True, kind == 2
+                            break
+                        if not ident:
+                            continue
+                        key, baseline = (ident, orig), first_poll
+                        alive.add(key)
+                        if first is None:
+                            first, second = from_socket(tcp, orig, reply)
                             if first is None:
-                                first, second = from_socket(tcp, orig, reply)
-                                if first is None:
-                                    uncounted += 1
-                                    continue
-                                baseline = baseline or ident not in book.seen
-                            if baseline:
-                                book.seen[ident] = (first, second, book.describe(orig, reply))
-                            else:
-                                book.add(ident, orig, reply, first, second, closed=False)
-                book.expire(alive)
-                first_poll = False
+                                uncounted += 1
+                                continue
+                            baseline = baseline or key not in book.seen
+                        if baseline:
+                            book.baseline(ident, orig, reply, first, second)
+                        else:
+                            book.add(ident, orig, reply, first, second, closed=False)
+                drain()
+                if failed:
+                    log(kind="error", error="zrzut conntrack przerwany błędem netlink")
+                else:
+                    book.expire(alive)
+                    first_poll = False
             if select.select([events], [], [], max(0.0, min(1.0, next_poll - time.monotonic())))[0]:
-                try:
-                    for _, ident, orig, reply, first, second in parse_messages(events.recv(1 << 16)):
-                        if ident and first is not None:
-                            book.add(ident, orig, reply, first, second, closed=True)
-                        elif ident:
-                            book.seen.pop(ident, None)
-                except OSError:
-                    lost += 1                   # przepełniony bufor zdarzeń
+                drain()
             if time.time() - started >= INTERVAL:
                 after = interface_bytes(links)
-                status = {"uncounted": uncounted, "sni_sockets": sni["sockets"], "if": {
+                status = {"uncounted": uncounted, "sni_sockets": sni["sockets"], **counts, "if": {
                     name: {"rx": after[name][0] - before[name][0], "tx": after[name][1] - before[name][1]}
                     for name in after if name in before}}
-                if lost:
-                    status["lost_events"] = lost
                 book.flush(started, status)
                 before = after
-                started, lost = time.time(), 0
+                started = time.time()
+                counts.clear()
 
 
     if __name__ == "__main__":
@@ -516,7 +555,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "51bfa01dd4b0"
+        config-revision: "2229a1764a36"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
