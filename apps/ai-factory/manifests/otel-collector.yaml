@@ -103,7 +103,9 @@ data:
         logs:
           receivers: [otlp]
           processors: [memory_limiter, resource/redact, attributes/redact, batch]
-          exporters: [otlp_http/grafana, otlp_http/lokiown]
+          # Logs only to the own Loki: Grafana Cloud logs are blocked (limit 0 bytes/sec, 429 on every batch) until 2027-01-01 and the retries of
+          # this exporter counted as ~110-140 KB/s received in the Cloud usage. Restore otlp_http/grafana here after Cloud accepts logs again.
+          exporters: [otlp_http/lokiown]
         # Claude Code traces (beta, switched on in the agent with OTEL_TRACES_EXPORTER): spans carry the same attribute keys
         traces:
           receivers: [otlp]

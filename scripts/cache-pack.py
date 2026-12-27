@@ -39,7 +39,16 @@ COMPONENTS = {
 }
 TOOLCACHE_CONFIG = "apps/registry-cache/manifests/toolcache-config.yaml"
 TOOLCACHE_FILES = ("fetch.py", "want.json", "nginx.conf")
-SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")
+SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")  # k3s default; a zone on another cluster sets `service_cidr`
+
+
+def zone_out(z, spec, name, default_out):
+    """Output path of one component. A zone on another cluster (AKS) sets `out_root`: all its manifests go to
+    <out_root>/manifests/zone-<z>-<component>.yaml, a separate ArgoCD Application with its own destination."""
+    root = spec.get("out_root")
+    if not root:
+        return default_out.format(z=z)
+    return f"{root}/manifests/zone-{z}-{name.replace('_', '-')}.yaml"
 
 
 def placement(z, spec):
@@ -100,13 +109,29 @@ def render():
     errors, files, seen_ips = [], {}, {}
     for z, spec in cfg["zones"].items():
         sizes = {**cfg["defaults"]["sizes"], **spec.get("sizes", {})}
+        try:
+            cidr = ipaddress.ip_network(spec.get("service_cidr", str(SERVICE_CIDR)))
+        except ValueError as e:
+            errors.append(f"{z}: service_cidr: {e}")
+            continue
         for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
             ip = spec["ips"][k]
-            if ipaddress.ip_address(ip) not in SERVICE_CIDR:
-                errors.append(f"{z}: {k} ClusterIP {ip} outside {SERVICE_CIDR}")
+            if ipaddress.ip_address(ip) not in cidr:
+                errors.append(f"{z}: {k} ClusterIP {ip} outside {cidr}")
             if ip in seen_ips:
                 errors.append(f"{z}: {k} ClusterIP {ip} already used by {seen_ips[ip]}")
             seen_ips[ip] = f"{z}/{k}"
+        if spec.get("out_root") and "ghcr" in components(spec):
+            # another cluster: the k3s defaults (resolver 10.43.0.10, pod CIDR 10.42.0.0/16) would render silently wrong
+            for key in ("dns_ip", "pod_cidr"):
+                if key not in spec:
+                    errors.append(f"{z}: zone with out_root and a ghcr proxy must set {key}")
+        if "dns_ip" in spec:
+            try:
+                if ipaddress.ip_address(spec["dns_ip"]) not in cidr:
+                    errors.append(f"{z}: dns_ip {spec['dns_ip']} outside {cidr}")
+            except ValueError as e:
+                errors.append(f"{z}: dns_ip: {e}")
         # Self-pruning caches must stop below their emptyDir limit, or kubelet evicts the pod and the cache with it.
         caps = {}
         if (errs := size_caps(sizes, caps)):
@@ -125,11 +150,15 @@ def render():
                     t = t.replace(f"@BYTES_{k.upper()}@", str(int(float(v[:-2]) * 0.8 * 2**30)))
             for k, v in caps.items():
                 t = t.replace(f"@{k}@", v)
+            # cluster DNS and pod CIDR: k3s values unless the zone (another cluster) sets them
+            t = t.replace("@DNS_IP@", spec.get("dns_ip", "10.43.0.10")).replace("@POD_CIDR@", spec.get("pod_cidr", "10.42.0.0/16"))
             t = t.replace("@ZONE@", z).replace("@TITLE@", spec["title"])
             left = sorted(set(re.findall(r"@[A-Z_]+@", t)))
             if left:
-                errors.append(f"{out.format(z=z)}: unresolved placeholders {left}")
-            files[out.format(z=z)] = t
+                errors.append(f"{zone_out(z, spec, name, out)}: unresolved placeholders {left}")
+            files[zone_out(z, spec, name, out)] = t
+        if spec.get("out_root") and "toolcache" in components(spec):
+            files[f"{spec['out_root']}/manifests/toolcache-config.yaml"] = toolcache_config()
     files[TOOLCACHE_CONFIG] = toolcache_config()
     return cfg, files, errors
 
@@ -159,6 +188,8 @@ def cross_checks(cfg):
     cloud_init = (ROOT / "apps/karpenter-proxmox/manifests/cloud-init-template.yaml").read_text(encoding="utf-8")
     runners = (ROOT / "apps/arc-runner-set-org/values.yaml").read_text(encoding="utf-8")
     for z, spec in cfg["zones"].items():
+        if spec.get("out_root"):
+            continue  # other cluster: the k3s apt watchdog and Karpenter cloud-init do not apply
         if "apt" in components(spec) or z in ("ldc", "sysclay"):
             if f'ZONES="' not in watchdog or z not in watchdog.split('ZONES="', 1)[1].split('"', 1)[0].split():
                 errors.append(f"apt watchdog: zone {z} missing from ZONES")
@@ -190,6 +221,7 @@ def main():
         if check:
             errors.append(f"{path}: {'missing' if current is None else 'differs from the template'}")
         else:
+            p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(content, encoding="utf-8", newline="\n")
             print(f"written {path}")
     for e in errors:
