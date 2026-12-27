@@ -4,76 +4,86 @@ metadata:
   name: kra-tailscale-flow
   namespace: monitoring
 data:
-  beyla.yml: |
-    network:
-      enable: true
-      source: tc
-      interfaces: [tailscale0]
-      protocols: [TCP, UDP]
-      cache_active_timeout: 5s
-      cache_max_flows: 5000
-    metrics:
-      features: [network, network_flow_packets]
-    otel_metrics_export:
-      endpoint: http://127.0.0.1:14328
-      protocol: http/protobuf
-      interval: 30s
-    attributes:
-      kubernetes:
-        enable: true
-      select:
-        beyla_network_flow_bytes: &flow_attributes
-          include:
-            - src.address
-            - dst.address
-            - src.port
-            - dst.port
-            - transport
-            - k8s.src.name
-            - k8s.src.namespace
-            - k8s.dst.name
-            - k8s.dst.namespace
-        beyla_network_flow_packets: *flow_attributes
-  nat.yml: |
-    file_format: "1.0"
-    extensions:
-      obi:
-        version: "2.0"
-        capture:
-          network:
-            capture:
-              enabled: true
-              source: tc
-              selection:
-                interfaces:
-                  include: [tailscale0]
-                protocols:
-                  include: [TCP, UDP]
-              flow_lifecycle:
-                active_timeout: 5s
-                max_tracked_flows: 5000
-                deduplication:
-                  strategy: none
-  receiver.alloy: |
-    otelcol.receiver.otlp "pilot" {
-      http {
-        endpoint = "127.0.0.1:14328"
-      }
-      output {
-        metrics = [otelcol.processor.batch.flow.input]
-      }
-    }
-    otelcol.processor.batch "flow" {
-      send_batch_size     = 12
-      send_batch_max_size = 12
-      timeout             = "1s"
-      output {
-        metrics = [otelcol.exporter.debug.pilot.input]
-      }
-    }
-    otelcol.exporter.debug "pilot" {
-      verbosity = "detailed"
-    }
+  collect.py: |
+    import collections
+    import ipaddress
+    import json
+    import os
+    import socket
+    import struct
+    import time
+
+    NODE = os.environ["NODE_NAME"]
+    LIMIT = 512
+    INTERVAL = 30
+    def record(packet, protocol, packet_type):
+        if protocol == 0x0800 and len(packet) >= 20:
+            offset = (packet[0] & 15) * 4
+            if offset < 20 or struct.unpack_from("!H", packet, 6)[0] & 8191:
+                return None
+            proto = packet[9]
+            src, dst = packet[12:16], packet[16:20]
+            size = struct.unpack_from("!H", packet, 2)[0]
+        elif protocol == 0x86DD and len(packet) >= 40:
+            offset, proto = 40, packet[6]
+            src, dst = packet[8:24], packet[24:40]
+            size = 40 + struct.unpack_from("!H", packet, 4)[0]
+        else:
+            return None
+        if proto in (6, 17) and len(packet) >= offset + 4:
+            sport, dport = struct.unpack_from("!HH", packet, offset)
+        else:
+            sport = dport = None
+        direction = "out" if packet_type == socket.PACKET_OUTGOING else "in"
+        return (direction, str(ipaddress.ip_address(src)), sport,
+                str(ipaddress.ip_address(dst)), dport, proto), size
+
+    def collect(sock):
+        flows = collections.Counter()
+        packets_by_flow = collections.Counter()
+        omitted_bytes = 0
+        start = time.time()
+        deadline = time.monotonic() + INTERVAL
+        while time.monotonic() < deadline:
+            try:
+                packet, link = sock.recvfrom(64)
+            except TimeoutError:
+                continue
+            result = record(packet, link[1], link[2])
+            if result is None:
+                continue
+            key, size = result
+            if len(flows) < LIMIT or key in flows:
+                flows[key] += size
+                packets_by_flow[key] += 1
+            else:
+                omitted_bytes += size
+        packets, dropped = struct.unpack("II", sock.getsockopt(263, 6, 8))
+        end = time.time()
+        common = dict(node=NODE, start_unix=start, end_unix=end)
+        for key, size in flows.most_common():
+            direction, src, sport, dst, dport, proto = key
+            print(json.dumps(dict(common, kind="flow", interface="tailscale0",
+                direction=direction, src_ip=src, src_port=sport, dst_ip=dst,
+                dst_port=dport, protocol=proto, ip_bytes=size,
+                packets=packets_by_flow[key])), flush=True)
+        print(json.dumps(dict(common, kind="capture", socket_packets=packets,
+            socket_drops=dropped, omitted_ip_bytes=omitted_bytes)), flush=True)
+
+    def main():
+        while True:
+            try:
+                with socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(3)) as sock:
+                    sock.bind(("tailscale0", 0))
+                    sock.settimeout(0.5)
+                    while True:
+                        collect(sock)
+            except OSError as error:
+                print(json.dumps(dict(node=NODE, kind="capture_error", error=str(error))), flush=True)
+                time.sleep(30)
+
+    if __name__ == "__main__":
+        main()
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -84,54 +94,42 @@ spec:
   selector:
     matchLabels:
       app: kra-tailscale-flow
-  updateStrategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 1
   template:
     metadata:
       labels:
         app: kra-tailscale-flow
     spec:
+      hostNetwork: true
+      automountServiceAccountToken: false
       nodeSelector:
-        kubernetes.io/os: linux
         topology.kubernetes.io/zone: kra
+        kubernetes.io/os: linux
       tolerations:
         - operator: Exists
           effect: NoSchedule
-      serviceAccountName: beyla-netflow
-      hostNetwork: true
-      hostPID: true
-      dnsPolicy: ClusterFirstWithHostNet
-      initContainers:
-        - name: receiver
-          image: docker.io/grafana/alloy:v1.23.0
-          restartPolicy: Always
-          args:
-            - run
-            - --stability.level=experimental
-            - --server.http.listen-addr=127.0.0.1:14329
-            - --storage.path=/tmp/alloy
-            - /config/receiver.alloy
-          resources:
-            requests: {cpu: 25m, memory: 64Mi}
-            limits: {cpu: 150m, memory: 192Mi}
-          volumeMounts:
-            - {name: config, mountPath: /config, readOnly: true}
       containers:
-        - name: beyla
-          image: docker.io/grafana/beyla:3.47.0
-          args: [--config=/config/beyla.yml]
+        - name: flow
+          image: docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command: [python3, -B, /collector/collect.py]
           env:
-            - {name: BEYLA_CONFIG_PATH, value: /config/nat.yml}
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
           securityContext:
-            privileged: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_RAW]
+            seccompProfile:
+              type: RuntimeDefault
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {cpu: 300m, memory: 512Mi}
+            requests: {cpu: 25m, memory: 24Mi}
+            limits: {cpu: 150m, memory: 64Mi}
           volumeMounts:
-            - {name: config, mountPath: /config, readOnly: true}
+            - {name: collector, mountPath: /collector, readOnly: true}
       volumes:
-        - name: config
+        - name: collector
           configMap:
             name: kra-tailscale-flow
