@@ -47,7 +47,7 @@ zones:
     title: AZPL (AKS aks-azpl-burst)
     # AKS is another cluster: its own service CIDR (10.0.0.0/16) and its own ArgoCD Application
     # (apps/registry-cache-aks, destination = the AKS API server). Pods run on the fixed `cache` node pool
-    # (tf-azure: Standard_B2ms, 256 GB OS disk, label cache=azpl, taint dedicated=cache:NoSchedule).
+    # (tf-azure: Standard_B2ms, 128 GB OS disk, label cache=azpl, taint dedicated=cache:NoSchedule).
     # AKS nodes take no containerd mirrors from ans_inventory, so these ClusterIPs are used by the runner pods
     # (dind, apt, pip/npm hook) only. Node image pulls are <= ~8% of the inbound traffic (measured 2026-12-26).
     service_cidr: 10.0.0.0/16
