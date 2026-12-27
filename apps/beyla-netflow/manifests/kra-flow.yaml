@@ -120,19 +120,31 @@ data:
             with urllib.request.urlopen(request, context=context, timeout=10) as response:
                 return json.load(response)["items"]
 
+        def own(self, ip):
+            """Czy adres należy do podów tego węzła."""
+            return any(node == NODE and ip in network for network, node, _ in self.cidrs)
+
         def pod(self, ip):
-            if ip not in self.pods and time.monotonic() - self.pods_at > 5:
+            """Nazwa poda z tego węzła. API pytamy tylko o adresy z naszej puli, nie częściej niż co 15 s."""
+            if not self.own(ip):
+                return None
+            address = str(ip)
+            age = time.monotonic() - self.pods_at
+            if age > 300 or (address not in self.pods and age > 15):
                 self.pods_at = time.monotonic()
                 query = urllib.parse.urlencode({"fieldSelector": f"spec.nodeName={NODE}"})
                 try:
+                    found = {}
                     for item in self.get(f"/api/v1/pods?{query}"):
-                        address = item["status"].get("podIP")
-                        if address and not item["spec"].get("hostNetwork"):
+                        listed = item["status"].get("podIP")
+                        finished = item["status"].get("phase") in ("Succeeded", "Failed")
+                        if listed and not finished and not item["spec"].get("hostNetwork"):
                             meta = item["metadata"]
-                            self.pods[address] = f"{meta['namespace']}/{meta['name']}"
+                            found[listed] = f"{meta['namespace']}/{meta['name']}"
+                    self.pods = found          # zastąpienie: adres po skasowanym podzie bywa użyty ponownie
                 except (OSError, ValueError, KeyError) as error:
                     log(kind="error", error=f"pods: {error}")
-            return self.pods.get(ip)
+            return self.pods.get(address)
 
         def refresh_nodes(self):
             if time.monotonic() - self.nodes_at < 600 and self.cidrs:
@@ -280,7 +292,7 @@ data:
     ]
 
 
-    def sniff_names(interfaces, names):
+    def sniff_names(interfaces, names, state):
         import ctypes
         program = b"".join(struct.pack("HBBI", *line) for line in HELLO_FILTER)
         buffer = ctypes.create_string_buffer(program)
@@ -295,12 +307,14 @@ data:
             except OSError as error:
                 log(kind="error", error=f"sni {interface}: {error}")
         while sockets:
+            state["sockets"] = len(sockets)
             for sock in select.select(sockets, [], [])[0]:
                 try:
                     data = sock.recv(4096)
                 except OSError as error:
                     log(kind="error", error=f"sni: {error}")
                     sockets.remove(sock)
+                    state["sockets"] = len(sockets)
                     continue
                 name = server_name(data)
                 if name and len(data) >= 34:
@@ -315,13 +329,14 @@ data:
             self.seen = {}              # id -> (bajty orig, bajty reply, opis)
             self.rows = collections.defaultdict(lambda: [0, 0])
             self.local = set()
+            self.missing = collections.Counter()
             self.procs = {}
 
         def describe(self, orig, reply):
             """(kto, strefa, cel, port, proto, lokalny_to_nadawca) albo None dla ruchu nieliczonego."""
             source, sport, _, dport, proto = orig
             server, server_port, _, _, _ = reply   # po DNAT: prawdziwy adres serwera
-            mine = lambda ip: ip in self.local or bool(self.kube.pod(str(ip)))
+            mine = lambda ip: ip in self.local or self.kube.own(ip)
             if mine(source):
                 local, lport, remote, rport, sends = source, sport, server, server_port, True
             elif mine(server):
@@ -332,7 +347,10 @@ data:
                 return None
             if proto == 17 and 8472 in (sport, dport):
                 return None                        # opakowanie flannel: liczymy ruch podów w środku
-            who = self.kube.pod(str(local))
+            ours = local not in self.local and self.kube.own(local)   # nie adres cni0/flannel węzła
+            who = self.kube.pod(local) if ours else None
+            if not who and ours:
+                who = f"pod/{local}"               # pod zniknął, zanim poznaliśmy nazwę
             if not who:
                 if (proto, lport) not in self.procs:
                     self.procs = processes()
@@ -358,6 +376,16 @@ data:
                 zone = "wire"                      # zaszyfrowana koperta ruchu "tailscale": nie sumować
             port = rport if rport < 32768 or lport >= 32768 else lport
             return who, zone, peer, port, proto, sends
+
+        def expire(self, alive):
+            """Wpis znika ze zrzutu, zanim przeczytamy jego zdarzenie zamknięcia, więc czekamy 3 zrzuty.
+            Wcześniejsze skasowanie liczyłoby całe życie połączenia drugi raz."""
+            for ident in [i for i in self.seen if i not in alive]:
+                self.missing[ident] += 1
+                if self.missing[ident] >= 3:
+                    del self.seen[ident], self.missing[ident]
+            for ident in [i for i in self.missing if i in alive or i not in self.seen]:
+                del self.missing[ident]
 
         def add(self, ident, orig, reply, first, second, closed):
             previous = self.seen.get(ident)
@@ -408,11 +436,11 @@ data:
         with open("/proc/sys/net/netfilter/nf_conntrack_acct", encoding="utf-8") as handle:
             if handle.read().strip() != "1":
                 raise SystemExit("nf_conntrack_acct=0: liczniki bajtów wyłączone")
-        kube, names = Kube(), {}
+        kube, names, sni = Kube(), {}, {"sockets": 0}
         kube.refresh_nodes()
         with open("/proc/net/route", encoding="utf-8") as handle:
             uplink = next(line.split()[0] for line in handle if line.split()[1] == "00000000")
-        threading.Thread(target=sniff_names, args=(["cni0", uplink], names), daemon=True).start()
+        threading.Thread(target=sniff_names, args=(["cni0", uplink], names, sni), daemon=True).start()
         events = netlink(1 << 2)                                # grupa DESTROY
         dump = netlink(0)
         book = Accounting(kube, names)
@@ -445,8 +473,7 @@ data:
                                 book.seen[ident] = (first, second, book.describe(orig, reply))
                             else:
                                 book.add(ident, orig, reply, first, second, closed=False)
-                for ident in [i for i in book.seen if i not in alive]:
-                    del book.seen[ident]
+                book.expire(alive)
                 first_poll = False
             if select.select([events], [], [], max(0.0, min(1.0, next_poll - time.monotonic())))[0]:
                 try:
@@ -459,7 +486,7 @@ data:
                     lost += 1                   # przepełniony bufor zdarzeń
             if time.time() - started >= INTERVAL:
                 after = interface_bytes(links)
-                status = {"uncounted": uncounted, "if": {
+                status = {"uncounted": uncounted, "sni_sockets": sni["sockets"], "if": {
                     name: {"rx": after[name][0] - before[name][0], "tx": after[name][1] - before[name][1]}
                     for name in after if name in before}}
                 if lost:
@@ -489,7 +516,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "07a01bec8819"
+        config-revision: "51bfa01dd4b0"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
