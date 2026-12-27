@@ -33,7 +33,10 @@ roleRef:
 # Flows are captured on cni0 and the uplink (eth0 in LDC, ens3 in Sysclay, KRA: whatever its VMs have). On cni0 pod
 # traffic still carries pod IPs (before SNAT) and the reply from a Service carries its ClusterIP (un-DNAT happens on the
 # client's node), so bytes from a cache Service are counted once, on the client's node. On the uplink everything the
-# node receives from outside has dst = the node's own address (pods after SNAT and the node itself).
+# node receives from outside has dst = the node's own address (pods after SNAT and the node itself). Alloy keeps pod
+# internet egress as one bounded series per node, namespace, and transport; individual pod names and public IPs are not
+# exported. Destinations in the specific public mesh/admin CIDRs below are intentionally excluded from internet egress.
+# The host uplink byte counters are collected separately by Alloy's unix exporter.
 # Metrics are pushed over OTLP to the node-local Alloy (alloy-metrics, Service with internalTrafficPolicy Local), which
 # keeps only the series the cache dashboard needs and sends them to Grafana Cloud. No port is opened on the node.
 # Addresses are never exported: flows are aggregated by CIDR. Beyla labels a flow with the narrowest matching entry,
@@ -46,8 +49,9 @@ roleRef:
 #   172.16.110.0/24     LDC k3s LAN (the LDC nodes' own addresses)
 #   10.99.0.0/16        KRA node LAN
 #   10.42.0.0/16 pods, 10.43.0.0/16 Services, 100.64.0.0/10 Tailscale, rest of RFC1918 = other private
-# A Tailscale peer whose public address is not listed (a DC added later, a DERP relay) falls into 0.0.0.0/0; it is
-# UDP, so the dashboard shows internet UDP separately.
+# Pod traffic to 185.242.32.0/22, 87.205.14.224/32, and 20.52.52.88/32 is deliberately excluded from internet egress:
+# these are known DC/mesh/admin destinations despite their public addresses. A new Tailscale peer not listed here falls
+# into 0.0.0.0/0 and can be counted as internet until its address is added to this list.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -118,18 +122,7 @@ spec:
       hostNetwork: true
       hostPID: true
       dnsPolicy: ClusterFirstWithHostNet
-      # Every worker in the cache zones, including KRA's dedicated cache node
-      # (cache=kra), which may not have a topology zone label.
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - {key: topology.kubernetes.io/zone, operator: In, values: [ldc, sysclay, kra]}
-                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
-              - matchExpressions:
-                  - {key: cache, operator: In, values: [kra]}
-                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+      # Cover workers and control-plane nodes, including nodes without topology labels.
       tolerations:
         - {operator: Exists, effect: NoSchedule}
       containers:
