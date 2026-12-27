@@ -166,8 +166,12 @@ spec:
                   action   = "drop"
                 }
                 // health checks and debug noise (raw strings: Alloy does not unescape backticks)
-                stage.drop {
-                  expression = `(?i)(GET /(healthz|livez|readyz|health)\b|level=debug|\bDEBUG\b)`
+                // kra-flow to liczniki w JSON: pod albo host o nazwie "debug" nie jest szumem
+                stage.match {
+                  selector = `{namespace=~".+", app!="kra-flow"}`
+                  stage.drop {
+                    expression = `(?i)(GET /(healthz|livez|readyz|health)\b|level=debug|\bDEBUG\b)`
+                  }
                 }
                 // redact common credential shapes before logs leave the cluster
                 stage.replace {

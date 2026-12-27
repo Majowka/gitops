@@ -220,10 +220,11 @@ data:
                 for fd in os.listdir(f"/proc/{pid}/fd"):
                     inode = os.readlink(f"/proc/{pid}/fd/{fd}")
                     if key := inodes.get(inode):
-                        if key not in found:
-                            with open(f"/proc/{pid}/comm", encoding="utf-8") as handle:
-                                found[key] = (handle.read().strip(), set())
-                        found[key][1].add(inode)
+                        with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as handle:
+                            comm = handle.read().strip()      # nazwa procesu to dowolne bajty
+                        name, owned = found.get(key, (comm, set()))
+                        # ten sam klucz u różnych procesów (inne adresy lokalne): nie zgadujemy
+                        found[key] = (name if name == comm else "?", owned | {inode})
             except OSError:
                 continue
         return found
@@ -264,11 +265,12 @@ data:
 
     def from_socket(tcp, orig, reply):
         """Liczniki w kierunkach conntrack (orig, reply) z gniazda hosta albo (None, None)."""
-        source, sport, _, _, proto = orig
+        source, sport, target, dport, proto = orig
         server, server_port, client, client_port, _ = reply
         if proto != 6:
             return None, None
-        if pair := tcp.get((source, sport, server, server_port)):
+        # gniazdo klienta zna adres sprzed DNAT (np. ClusterIP), nie przetłumaczony
+        if pair := tcp.get((source, sport, target, dport)):
             return pair
         if pair := tcp.get((server, server_port, client, client_port)):
             return pair[1], pair[0]
@@ -385,7 +387,8 @@ data:
             if not who:
                 name = "?"          # po zamknięciu port mógł już przejść do innego procesu
                 if live:
-                    name = self.owner(proto, lport, rport, sends)
+                    # port zdalny tak, jak widzi go gniazdo: u klienta sprzed DNAT
+                    name = self.owner(proto, lport, dport if sends else sport, sends)
                 who = f"host/{name}"
             zone, peer = "internet", str(remote)
             if remote in PODS:
@@ -618,7 +621,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "9c748b9bc416"
+        config-revision: "ca554bd94ead"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
