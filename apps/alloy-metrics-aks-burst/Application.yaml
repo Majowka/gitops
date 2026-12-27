@@ -20,9 +20,6 @@ spec:
         # infra-platform/prod:/platform/grafana-cloud (repo is public, no secrets in git).
         controller:
           type: daemonset
-          # Secret rotation on AKS burst requires a manual rollout restart of this DaemonSet.
-          extraAnnotations:
-            secret.reloader.stakater.com/reload: "grafana-cloud-alloy-metrics,mimir-own-alloy-metrics"
           tolerations:
             - key: CriticalAddonsOnly
               operator: Exists
@@ -288,7 +285,7 @@ spec:
                   cluster = "aks-burst",
                 }
                 endpoint {
-                  // Missing Secret leaves this sink retrying against localhost:1; provision the Secret promptly to avoid WAL growth. Grafana Cloud uses an independent receiver.
+                  // sys.env returns "" for missing keys; coalesce skips empty strings. Missing Secret retries localhost:1 on this sink only.
                   url = coalesce(sys.env("PROM_OWN_URL"), "http://127.0.0.1:1") + "/api/v1/push"
                   basic_auth {
                     username = coalesce(sys.env("PROM_OWN_USER"), "disabled")

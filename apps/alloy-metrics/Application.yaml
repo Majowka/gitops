@@ -434,7 +434,7 @@ spec:
                   cluster = "k3s",
                 }
                 endpoint {
-                  // Missing Secret leaves this sink retrying against localhost:1; provision the Secret promptly to avoid WAL growth. Grafana Cloud uses an independent receiver.
+                  // sys.env returns "" for missing keys; coalesce skips empty strings. Missing Secret retries localhost:1 on this sink only.
                   url = coalesce(sys.env("PROM_OWN_URL"), "http://127.0.0.1:1") + "/api/v1/push"
                   basic_auth {
                     username = coalesce(sys.env("PROM_OWN_USER"), "disabled")
