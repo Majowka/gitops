@@ -434,7 +434,8 @@ spec:
                   cluster = "k3s",
                 }
                 endpoint {
-                  url = sys.env("PROM_OWN_URL")
+                  // PROM_OWN_URL is the gateway base URL; append the Mimir push API path here.
+                  url = sys.env("PROM_OWN_URL") + "/api/v1/push"
                   basic_auth {
                     username = sys.env("PROM_OWN_USER")
                     password = sys.env("PROM_OWN_PASSWORD")
