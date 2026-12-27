@@ -65,7 +65,7 @@ data:
       }
     }
     otelcol.exporter.debug "pilot" {
-      verbosity = "detailed"
+      verbosity = "basic"
     }
 ---
 apiVersion: apps/v1
@@ -80,11 +80,14 @@ spec:
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
-      maxUnavailable: 1
+      maxUnavailable: 25%
   template:
     metadata:
       labels:
         app: kra-ebpf-flow
+      annotations:
+        # zmiana ConfigMap nie restartuje podów sama
+        config-revision: "basic-exporter"
     spec:
       nodeSelector:
         kubernetes.io/os: linux
