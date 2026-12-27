@@ -109,18 +109,23 @@ def render():
     errors, files, seen_ips = [], {}, {}
     for z, spec in cfg["zones"].items():
         sizes = {**cfg["defaults"]["sizes"], **spec.get("sizes", {})}
+        try:
+            cidr = ipaddress.ip_network(spec.get("service_cidr", str(SERVICE_CIDR)))
+        except ValueError as e:
+            errors.append(f"{z}: service_cidr: {e}")
+            continue
         for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
             ip = spec["ips"][k]
-            try:
-                cidr = ipaddress.ip_network(spec.get("service_cidr", str(SERVICE_CIDR)))
-            except ValueError as e:
-                errors.append(f"{z}: service_cidr: {e}")
-                continue
             if ipaddress.ip_address(ip) not in cidr:
                 errors.append(f"{z}: {k} ClusterIP {ip} outside {cidr}")
             if ip in seen_ips:
                 errors.append(f"{z}: {k} ClusterIP {ip} already used by {seen_ips[ip]}")
             seen_ips[ip] = f"{z}/{k}"
+        if spec.get("out_root") and "ghcr" in components(spec):
+            # another cluster: the k3s defaults (resolver 10.43.0.10, pod CIDR 10.42.0.0/16) would render silently wrong
+            for key in ("dns_ip", "pod_cidr"):
+                if key not in spec:
+                    errors.append(f"{z}: zone with out_root and a ghcr proxy must set {key}")
         # Self-pruning caches must stop below their emptyDir limit, or kubelet evicts the pod and the cache with it.
         caps = {}
         if (errs := size_caps(sizes, caps)):
