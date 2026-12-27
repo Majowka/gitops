@@ -201,10 +201,16 @@ spec:
                 forward_to = [loki.process.cloud_only.receiver, loki.write.own.receiver]
               }
 
-              // CoreDNS query log (~2,6 GB/d) goes only to the own Loki: Grafana Cloud free has a hard 50 GB/month cap
+              // Cluster pod logs (kube-system incl. CoreDNS ~2,6 GB/d, argocd, monitoring, tekton, ARC) go only to the own Loki (retention 7 d is set on the host, not in this repo):
+              // Grafana Cloud free has a hard 50 GB/month cap. ai-factory and other namespaces still go to both.
               loki.process "cloud_only" {
                 stage.match {
-                  selector = `{namespace="kube-system", container="coredns"}`
+                  selector = `{namespace=~"kube-system|argocd|monitoring|tekton-pipelines|arc-runners|arc-systems"}`
+                  action   = "drop"
+                }
+                // Detailed KRA Tailscale flow records go to the self-hosted Loki only.
+                stage.match {
+                  selector = `{namespace="monitoring", app="kra-tailscale-flow"}`
                   action   = "drop"
                 }
                 forward_to = [loki.write.grafana_cloud.receiver]

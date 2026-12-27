@@ -29,6 +29,12 @@ spec:
             - key: node-role.kubernetes.io/control-plane
               operator: Exists
               effect: NoSchedule
+            # KRA cache runs on the dedicated kamil-worker node. Beyla sends
+            # its flow metrics to the Alloy instance on the same node.
+            - key: dedicated
+              operator: Equal
+              value: cache
+              effect: NoSchedule
         # Beyla pushes to the Service; Local keeps each node's flows on that node's Alloy (node/zone labels).
         service:
           internalTrafficPolicy: Local
@@ -310,7 +316,7 @@ spec:
                 }
                 rule {
                   source_labels = ["node"]
-                  regex         = "kamil-poc-.*"
+                  regex         = "kamil-(?:poc-.*|worker)"
                   target_label  = "zone"
                   replacement   = "kra"
                 }
@@ -364,7 +370,7 @@ spec:
                 }
                 rule {
                   source_labels = ["__meta_kubernetes_pod_node_name"]
-                  regex         = "kamil-poc-.*"
+                  regex         = "kamil-(?:poc-.*|worker)"
                   target_label  = "zone"
                   replacement   = "kra"
                 }
