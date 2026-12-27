@@ -352,7 +352,7 @@ data:
             self.missing = collections.Counter()
             self.procs = None           # spis gniazd, odnawiany co zrzut
 
-        def describe(self, orig, reply):
+        def describe(self, orig, reply, live=True):
             """(kto, strefa, cel, port, proto, lokalny_to_nadawca) albo None dla ruchu nieliczonego."""
             source, sport, _, dport, proto = orig
             server, server_port, _, _, _ = reply   # po DNAT: prawdziwy adres serwera
@@ -372,9 +372,12 @@ data:
             if not who and ours:
                 who = f"pod/{local}"               # pod zniknął, zanim poznaliśmy nazwę
             if not who:
-                if self.procs is None:
-                    self.procs = processes()
-                who = f"host/{self.procs.get((proto, lport), '?')}"
+                name = "?"          # po zamknięciu port mógł już przejść do innego procesu
+                if live:
+                    if self.procs is None:
+                        self.procs = processes()
+                    name = self.procs.get((proto, lport), "?")
+                who = f"host/{name}"
             zone, peer = "internet", str(remote)
             if remote in PODS:
                 for network, node, node_zone in self.kube.cidrs:
@@ -408,13 +411,10 @@ data:
 
         def baseline(self, ident, orig, reply, first, second):
             """Zapamiętaj liczniki bez liczenia: to ruch sprzed startu albo sprzed pierwszego odczytu."""
-            self.seen[(ident, orig)] = (first, second, self.describe(orig, reply))
+            self.seen[(ident, orig)] = (first, second, self.describe(orig, reply), None)
 
         def forget(self, ident, orig):
-            """Połączenie zamknięte: następne o tej samej krotce nie może odziedziczyć jego nazwy."""
             self.seen.pop((ident, orig), None)
-            if orig[4] == 6:
-                self.names.pop(orig[:4], None)
 
         def closed(self, ident, orig, reply, first, second, starting, counts):
             """Zdarzenie zamknięcia. Przy starcie bez licznika początkowego nie liczymy całego życia
@@ -427,23 +427,26 @@ data:
 
         def add(self, ident, orig, reply, first, second, closed):
             key = (ident, orig)
-            before_first, before_second, what = self.seen.get(key) or (0, 0, None)
-            if not what:      # także ponownie: metadane węzłów mogły jeszcze nie być znane
-                what = self.describe(orig, reply)
+            before_first, before_second, what, name = self.seen.get(key) or (0, 0, None, None)
+            # ponownie także wtedy, gdy poprzednio nie było metadanych albo nazwa była zastępcza
+            if not what or what[0] == "host/?" or what[0].startswith("pod/"):
+                what = self.describe(orig, reply, live=not closed) or what
             if what:
                 who, zone, peer, port, proto, sends = what
                 out, into = first - before_first, second - before_second
                 if not sends:
                     out, into = into, out
                 if out > 0 or into > 0:
-                    name = self.names.get(orig[:4]) if zone == "internet" and proto == 6 else None   # SNI jest z TCP
+                    if not name and zone == "internet" and proto == 6:      # SNI jest z TCP
+                        # zdejmujemy: nazwa należy do tego połączenia, nie do następnego o tej krotce
+                        name = self.names.pop(orig[:4], None)
                     row = self.rows[(who, zone, name or peer, port, proto)]
                     row[0] += max(0, out)
                     row[1] += max(0, into)
             if closed:
                 self.forget(ident, orig)
             else:
-                self.seen[key] = (first, second, what)
+                self.seen[key] = (first, second, what, name)
 
         def flush(self, start, errors):
             rows = sorted(self.rows.items(), key=lambda item: -sum(item[1]))
@@ -578,7 +581,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "33c48d96ebdb"
+        config-revision: "f1ffecc09a90"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
