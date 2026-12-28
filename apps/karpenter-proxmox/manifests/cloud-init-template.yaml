@@ -38,6 +38,13 @@ stringData:
       - qemu-guest-agent
       - curl
     write_files:
+      # krótkie timeouty apt: bez nich martwy cache (adres bez odpowiedzi) wiesza apt-get update na minuty zamiast
+      # przejść do oficjalnego mirrora (zmierzone 2026-12-28 na kamil-worker: >5 min bez, 5 s z tymi ustawieniami)
+      - path: /etc/apt/apt.conf.d/99kra-timeouts
+        permissions: '0644'
+        content: |
+          Acquire::http::Timeout "10";
+          Acquire::Retries "1";
       - path: /etc/apt/mirrors-kra.txt
         permissions: '0644'
         content: |
