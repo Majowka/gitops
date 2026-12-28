@@ -17,12 +17,24 @@ spec:
   source:
     repoURL: https://argoproj.github.io/argo-helm
     chart: argo-cd
-    targetRevision: "10.20.12"
+    # TYMCZASOWO 10.20.2 = wersja żywa w klastrze (ArgoCD 3.6.3): sync przenoszący pody kontrolne ma zmienić tylko
+    # affinity, bez upgrade'u. Upgrade do 10.20.12 (3.6.6) osobnym PR-em po przeniesieniu.
+    targetRevision: "10.20.2"
     helm:
       releaseName: argocd
       values: |
         global:
           domain: "argocd.tail07246.ts.net"
+          # Pody kontrolne nie na węzłach Karpentera (KRA): trzymają je przy życiu i liczą się do limitu 25 węzłów.
+          affinity:
+            nodeAffinity:
+              type: hard
+              matchExpressions:
+                - key: karpenter.sh/nodepool
+                  operator: DoesNotExist
+                - key: kubernetes.io/hostname
+                  operator: NotIn
+                  values: [k3s-worker4, k3s-worker5, k3s-worker6]
         configs:
           params:
             # TLS kończy ts-bridge, argocd-server dostaje plain HTTP.

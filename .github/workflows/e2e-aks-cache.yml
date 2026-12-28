@@ -6,7 +6,7 @@ on:
 
 jobs:
   cache:
-    runs-on: aks-cache-test
+    runs-on: [self-hosted, aks-cache-test]
     strategy:
       fail-fast: false
       matrix:

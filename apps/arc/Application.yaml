@@ -14,6 +14,21 @@ spec:
     targetRevision: "0.15.1"
     helm:
       values: |
+        # Nie na węzłach Karpentera (KRA): kontroler blokowałby konsolidację i liczył się do limitu 25 węzłów.
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: karpenter.sh/nodepool
+                      operator: DoesNotExist
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                preference:
+                  matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: NotIn
+                      values: [k3s-worker4, k3s-worker5, k3s-worker6]
         metrics:
           controllerManagerAddr: ":8080"
           listenerAddr: ":8080"

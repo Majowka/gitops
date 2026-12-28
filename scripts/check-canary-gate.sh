@@ -3,11 +3,14 @@
 # on the default branch of this repository). A PR that changes the pin (a ?ref= or the newTag of the agent image in
 # apps/ai-factory/manifests/kustomization.yaml) is refused while the newest `factory/canary` status on the base commit is failure or error,
 # unless the PR has the label `canary-skip` (a pin that fixes the failure). No status (the canary is not running yet), success and pending pass:
-# this is the observation stage of the gate. Env: BASE_SHA, PR_NUMBER, REPO, GH_TOKEN; BASE_REF (default origin/main).
+# this is the observation stage of the gate. Compare against HEAD_SHA (the PR head), not the GitHub merge-ref checkout,
+# which can contain unrelated base-branch changes. Env: BASE_SHA, HEAD_SHA, PR_NUMBER, REPO, GH_TOKEN.
 set -euo pipefail
 k=apps/ai-factory/manifests/kustomization.yaml
 base="${BASE_SHA:?BASE_SHA}"
-pin_changed="$(git diff "$base" HEAD -U0 -- "$k" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:)' || true)"
+head="${HEAD_SHA:-HEAD}"
+diff="$(git diff "$base" "$head" -U0 -- "$k")"
+pin_changed="$(printf '%s\n' "$diff" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | grep -E '(\?ref=[0-9a-f]{40}|newTag:)' || true)"
 [ -n "$pin_changed" ] || { echo "ok: the PR does not change the factory pin, no canary gate"; exit 0; }
 labels="$(gh api "repos/${REPO:?REPO}/issues/${PR_NUMBER:?PR_NUMBER}" --jq '[.labels[].name] | join(" ")' 2>/dev/null || { echo "warning: could not read the labels of the PR, canary-skip not honoured" >&2; true; })"
 case " $labels " in *" canary-skip "*) echo "ok: label canary-skip, the canary gate is skipped"; exit 0 ;; esac
