@@ -90,7 +90,8 @@ template:
     # mirrors init container `kubectl get node`/endpoints RBAC
     # (ClusterRole arc-runner-node-reader-mesh-manager + Role
     # arc-runner-cache-reader in apps/arc-runner-set-org/manifests/rbac.yaml).
-    # That init container is dropped entirely below (see note on dind), so
+    # The configure-registry-mirrors init container below is slimmed (no
+    # kubectl, no RBAC, it only probes the zone caches over HTTP), so
     # nothing in this pod needs Kubernetes API access — pods run as the
     # namespace's default ServiceAccount.
     #
@@ -257,7 +258,8 @@ template:
               "insecure-registries": [
                 "registry-cache-${ZONE}.${NS}:5000",
                 "registry-cache-gcr-${ZONE}.${NS}:5000",
-                "registry-cache-mcr-${ZONE}.${NS}:5000"
+                "registry-cache-mcr-${ZONE}.${NS}:5000",
+                "mcr.microsoft.com"
               ]
             }
             EOF
@@ -305,6 +307,8 @@ template:
             cat > /buildx-config/job-started.sh <<'HOOK'
             #!/bin/bash
             # cache-pack: PyPI and npm from the azpl proxies. Never fails the job.
+            # Trust model (same as k3s and the toolcache): plain HTTP to a proxy shared by all jobs, so a poisoned package cached by one job would reach later
+            # jobs. Accepted knowingly (decision "1:1 like k3s"); access control for the stores is tracked in gitops#914.
             [ -n "$GITHUB_ENV" ] || exit 0
             PYPI_HOST="pypi-cache-azpl.arc-runners.svc.cluster.local"
             NPM_HOST="npm-cache-azpl.arc-runners.svc.cluster.local"
@@ -338,12 +342,18 @@ template:
         restartPolicy: Always
         securityContext:
           privileged: true
-        # Resource sizing copied verbatim from arc-runner-set-org (same
-        # source profiling, same container split) — see that file's
-        # comments for the full rationale. Do not recompute.
+        # Resource sizing copied from arc-runner-set-org (same source
+        # profiling, same container split) — see that file's comments for
+        # the full rationale — EXCEPT the CPU request, lowered 2000m -> 1900m
+        # for this AKS pool only (gitops#875). Reason (measured 2026-12-26):
+        # D8as_v5 has 7820m allocatable and DaemonSets request 420m, so 3
+        # runner pods of 2500m (runner 500m + dind 2000m) = 7920m do not fit
+        # (short by 100m) and only 2 land per node. With 1900m: 3 x 2400m +
+        # 420m = 7620m, so 3 fit. No CPU limit is set, so this is only a
+        # scheduling weight, not a cap.
         resources:
           requests:
-            cpu: "2000m"
+            cpu: "1900m"
             memory: "1500Mi"
           limits:
             memory: "1500Mi"
