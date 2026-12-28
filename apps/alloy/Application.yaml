@@ -34,6 +34,11 @@ spec:
               operator: Equal
               value: karpenter
               effect: NoSchedule
+            # kamil-worker (cache KRA) ma taint dedicated=cache; bez tego nie ma jego logów ani rekordów kra-flow.
+            - key: dedicated
+              operator: Equal
+              value: cache
+              effect: NoSchedule
           volumes:
             extra:
               - name: alloy-data
