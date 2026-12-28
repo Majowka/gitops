@@ -352,6 +352,12 @@ spec:
                 namespaces {
                   names = ["arc-runners"]
                 }
+                // Server-side filter: only pods that carry an `app` label (registry/apt/tool caches). Ephemeral runner pods
+                // have no `app` label, so the API server no longer streams every runner create/update to each of the DaemonSet pods.
+                selectors {
+                  role  = "pod"
+                  label = "app"
+                }
               }
 
               discovery.relabel "registry_cache" {
