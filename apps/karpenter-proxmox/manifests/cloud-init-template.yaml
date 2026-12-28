@@ -24,11 +24,30 @@ stringData:
     #cloud-config
     hostname: {{ .Metadata.Hostname }}
     manage_etc_hosts: true
+    # apt najpierw przez cache na kamil-worker (kra-cache.kamilpoc:8088 = 10.99.0.235, tylko sieć kamilpoc; nazwę daje lokalny DNS routera), przy braku odpowiedzi apt bierze
+    # kolejny mirror z listy, czyli internet. Listy mirrorów są w write_files niżej.
+    apt:
+      primary:
+        - arches: [default]
+          uri: "mirror+file:/etc/apt/mirrors-kra.txt"
+      security:
+        - arches: [default]
+          uri: "mirror+file:/etc/apt/mirrors-kra-sec.txt"
     package_update: true
     packages:
       - qemu-guest-agent
       - curl
     write_files:
+      - path: /etc/apt/mirrors-kra.txt
+        permissions: '0644'
+        content: |
+          http://kra-cache.kamilpoc:8088/ubuntu/	priority:1
+          http://archive.ubuntu.com/ubuntu/
+      - path: /etc/apt/mirrors-kra-sec.txt
+        permissions: '0644'
+        content: |
+          http://kra-cache.kamilpoc:8088/ubuntu-security/	priority:1
+          http://security.ubuntu.com/ubuntu/
       # Image pulls of this node go through the KRA cache pack (cache-pack/zones.yaml, fixed ClusterIPs); containerd falls
       # back to the registry when the cache does not answer. Read by the k3s agent at its start.
       - path: /etc/rancher/k3s/registries.yaml
@@ -95,22 +114,42 @@ stringData:
           #!/bin/sh
           set -e
           TMP=$(mktemp -d)
-          curl -fsSL -o "$TMP/ts-install.sh" https://tailscale.com/install.sh
-          [ -s "$TMP/ts-install.sh" ] && head -1 "$TMP/ts-install.sh" | grep -q '^#!'
-          sh "$TMP/ts-install.sh"
+          CACHE=http://kra-cache.kamilpoc:8088
+          # Tailscale: repo apt przez cache (metadane 1 h), przy błędzie oficjalny instalator z internetu
+          if curl -fsS -m 10 "$CACHE/healthz" >/dev/null 2>&1 \
+             && curl -fsSL -m 60 -o /usr/share/keyrings/tailscale-archive-keyring.gpg "$CACHE/tailscale/ubuntu/noble.noarmor.gpg" \
+             && echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] $CACHE/tailscale/ubuntu noble main" > /etc/apt/sources.list.d/tailscale.list \
+             && apt-get update -qq && apt-get install -y -qq tailscale; then
+            :
+          else
+            rm -f /etc/apt/sources.list.d/tailscale.list
+            curl -fsSL -o "$TMP/ts-install.sh" https://tailscale.com/install.sh
+            [ -s "$TMP/ts-install.sh" ] && head -1 "$TMP/ts-install.sh" | grep -q '^#!'
+            sh "$TMP/ts-install.sh"
+          fi
           tailscale up --auth-key=file:/root/.tskey --hostname={{ .Metadata.Hostname }} --accept-dns=false --timeout=120s
           shred -u /root/.tskey
           systemctl daemon-reload
           systemctl enable --now tailscale-logout.service
           TSIP=$(tailscale ip -4 | head -1)
-          curl -fsSL -o "$TMP/k3s-install.sh" https://get.k3s.io
-          [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!'
-          INSTALL_K3S_VERSION="{{ get .Values "K3sVersion" }}" \
-            K3S_URL="{{ get .Values "K3sURL" }}" K3S_TOKEN="$(cat /root/.k3stok)" \
-            sh "$TMP/k3s-install.sh" agent \
-            --node-name {{ .Metadata.Hostname }} --node-ip "$TSIP" --flannel-iface tailscale0 \
-            --kubelet-arg "provider-id={{ .Metadata.ProviderID }}" \
-            --kubelet-arg "register-with-taints=karpenter.sh/unregistered:NoExecute"
+          # k3s: skrypt i binarka przez cache (GITHUB_URL), przy błędzie bezpośrednio z internetu
+          k3s_install() {
+            INSTALL_K3S_VERSION="{{ get .Values "K3sVersion" }}" \
+              K3S_URL="{{ get .Values "K3sURL" }}" K3S_TOKEN="$(cat /root/.k3stok)" \
+              sh "$TMP/k3s-install.sh" agent \
+              --node-name {{ .Metadata.Hostname }} --node-ip "$TSIP" --flannel-iface tailscale0 \
+              --kubelet-arg "provider-id={{ .Metadata.ProviderID }}" \
+              --kubelet-arg "register-with-taints=karpenter.sh/unregistered:NoExecute"
+          }
+          if curl -fsSL -m 60 -o "$TMP/k3s-install.sh" "$CACHE/get-k3s/" \
+             && [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!' \
+             && GITHUB_URL="$CACHE/k3s" k3s_install; then
+            :
+          else
+            curl -fsSL -o "$TMP/k3s-install.sh" https://get.k3s.io
+            [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!'
+            k3s_install
+          fi
           shred -u /root/.k3stok
           rm -rf "$TMP"
     runcmd:
