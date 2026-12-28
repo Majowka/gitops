@@ -122,9 +122,10 @@ stringData:
           set -e
           TMP=$(mktemp -d)
           CACHE=http://kra-cache.kamilpoc:8088
-          # Tailscale: repo apt przez cache (metadane 1 h), przy błędzie oficjalny instalator z internetu
+          # Tailscale: klucz repo prosto z https (mały plik), pakiety i metadane przez cache po HTTP: apt weryfikuje podpis kluczem
+          # z https, więc podmiana w sieci kamilpoc nie przejdzie. Przy błędzie oficjalny instalator z internetu
           if curl -fsS -m 10 "$CACHE/healthz" >/dev/null 2>&1 \
-             && curl -fsSL -m 60 -o /usr/share/keyrings/tailscale-archive-keyring.gpg "$CACHE/tailscale/ubuntu/noble.noarmor.gpg" \
+             && curl -fsSL -m 30 -o /usr/share/keyrings/tailscale-archive-keyring.gpg https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
              && echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] $CACHE/tailscale/ubuntu noble main" > /etc/apt/sources.list.d/tailscale.list \
              && apt-get update -qq && apt-get install -y -qq tailscale; then
             :
@@ -139,7 +140,8 @@ stringData:
           systemctl daemon-reload
           systemctl enable --now tailscale-logout.service
           TSIP=$(tailscale ip -4 | head -1)
-          # k3s: skrypt i binarka przez cache (GITHUB_URL), przy błędzie bezpośrednio z internetu
+          # k3s: skrypt i plik sha256 prosto z https (małe), binarka (ok. 70 MB) przez cache po HTTP, sprawdzana sumą z https;
+          # przy dowolnym błędzie zwykła instalacja z internetu
           k3s_install() {
             INSTALL_K3S_VERSION="{{ get .Values "K3sVersion" }}" \
               K3S_URL="{{ get .Values "K3sURL" }}" K3S_TOKEN="$(cat /root/.k3stok)" \
@@ -148,13 +150,17 @@ stringData:
               --kubelet-arg "provider-id={{ .Metadata.ProviderID }}" \
               --kubelet-arg "register-with-taints=karpenter.sh/unregistered:NoExecute"
           }
-          if curl -fsSL -m 60 -o "$TMP/k3s-install.sh" "$CACHE/get-k3s/" \
-             && [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!' \
-             && GITHUB_URL="$CACHE/k3s" k3s_install; then
-            :
+          curl -fsSL -o "$TMP/k3s-install.sh" https://get.k3s.io
+          [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!'
+          KVER="{{ get .Values "K3sVersion" }}"
+          KVER_URL=$(printf '%s' "$KVER" | sed 's/+/%2B/')
+          if curl -fsS -m 10 "$CACHE/healthz" >/dev/null 2>&1 \
+             && curl -fsSL -m 30 -o "$TMP/sha256sum.txt" "https://github.com/k3s-io/k3s/releases/download/$KVER_URL/sha256sum-amd64.txt" \
+             && curl -fsSL -m 300 -o "$TMP/k3s" "$CACHE/k3s/download/$KVER_URL/k3s" \
+             && [ "$(sha256sum "$TMP/k3s" | cut -d' ' -f1)" = "$(grep -E '[ *]k3s$' "$TMP/sha256sum.txt" | cut -d' ' -f1)" ]; then
+            install -m 0755 "$TMP/k3s" /usr/local/bin/k3s
+            INSTALL_K3S_SKIP_DOWNLOAD=true k3s_install
           else
-            curl -fsSL -o "$TMP/k3s-install.sh" https://get.k3s.io
-            [ -s "$TMP/k3s-install.sh" ] && head -1 "$TMP/k3s-install.sh" | grep -q '^#!'
             k3s_install
           fi
           shred -u /root/.k3stok
