@@ -284,6 +284,54 @@ spec:
                 forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
               }
 
+              // ArgoCD application state for the OutOfSync/Degraded alert (grafana/alerting/rules.yaml in the infrastructure
+              // repo). One pod (the application controller), spread over the DaemonSet pods by clustering. Only argocd_app_info
+              // is kept (one series per Application, 32 today); per-app counters and histograms are dropped on purpose.
+              discovery.kubernetes "argocd" {
+                role = "pod"
+                namespaces {
+                  names = ["argocd"]
+                }
+                selectors {
+                  role  = "pod"
+                  label = "app.kubernetes.io/name=argocd-application-controller"
+                }
+              }
+
+              discovery.relabel "argocd" {
+                targets = discovery.kubernetes.argocd.targets
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_port_name", "__meta_kubernetes_pod_phase"]
+                  separator     = ";"
+                  regex         = "metrics;Running"
+                  action        = "keep"
+                }
+              }
+
+              prometheus.scrape "argocd" {
+                targets         = discovery.relabel.argocd.output
+                scrape_interval = "60s"
+                honor_labels    = true
+                clustering {
+                  enabled = true
+                }
+                forward_to = [prometheus.relabel.argocd.receiver]
+              }
+
+              prometheus.relabel "argocd" {
+                rule {
+                  source_labels = ["__name__"]
+                  regex         = "argocd_app_info"
+                  action        = "keep"
+                }
+                // keep name, project, sync_status, health_status and phase (last sync operation: Error/Failed); drop the rest
+                rule {
+                  regex  = "instance|repo|dest_server|dest_namespace|operation|autosync_enabled|hydrator_status|namespace|pod|container|job|endpoint"
+                  action = "labeldrop"
+                }
+                forward_to = [prometheus.remote_write.grafana_cloud.receiver, prometheus.remote_write.own.receiver]
+              }
+
               // Cache vs internet per DC (dashboard "cache-traffic", grafana/gen_cache_traffic.py in the infrastructure repo).
               // (1) Network flows from this node's Beyla (apps/beyla-netflow), pushed over OTLP to the node-local Alloy (Service
               // with internalTrafficPolicy Local). Beyla already aggregates by CIDR, no addresses. Only two kinds of series are
