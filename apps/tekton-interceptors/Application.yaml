@@ -1,0 +1,38 @@
+# Tekton core ClusterInterceptors, split out of apps/tekton. The ClusterInterceptor CRD has no schema properties
+# in the cluster OpenAPI, so tekton's RespectIgnoreDifferences=true makes every tekton sync fail with
+# "expected kind, but got map". This Application deliberately has NO RespectIgnoreDifferences and never prunes
+# (the caBundle is not in the target, and server-side apply leaves fields owned by other managers alone).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tekton-interceptors
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Majowka/gitops.git
+    targetRevision: main
+    path: apps/tekton-interceptors/manifests
+  destination:
+    server: https://kubernetes.default.svc
+  ignoreDifferences:
+    - group: triggers.tekton.dev
+      kind: ClusterInterceptor
+      jqPathExpressions:
+        - .spec.clientConfig.caBundle
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m

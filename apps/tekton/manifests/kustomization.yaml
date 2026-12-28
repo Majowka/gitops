@@ -63,3 +63,16 @@ patches:
                     - key: kubernetes.io/hostname
                       operator: NotIn
                       values: [k3s-worker4, k3s-worker5, k3s-worker6]
+  # The five core ClusterInterceptors live in apps/tekton-interceptors. Their CRD has no schema properties in the
+  # cluster OpenAPI, so the RespectIgnoreDifferences normalization in a tekton sync fails with
+  # "expected kind, but got map" (controller/sync.go normalizeTargetResources, unchanged up to ArgoCD v3.6.6).
+  - target:
+      group: triggers.tekton.dev
+      kind: ClusterInterceptor
+      name: bitbucket|cel|github|gitlab|slack
+    patch: |-
+      $patch: delete
+      apiVersion: triggers.tekton.dev/v1alpha1
+      kind: ClusterInterceptor
+      metadata:
+        name: not-used
