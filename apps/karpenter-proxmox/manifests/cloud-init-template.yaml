@@ -159,7 +159,8 @@ stringData:
              && curl -fsSL -m 300 -o "$TMP/k3s" "$CACHE/k3s/download/$KVER_URL/k3s" \
              && [ "$(sha256sum "$TMP/k3s" | cut -d' ' -f1)" = "$(grep -E '[ *]k3s$' "$TMP/sha256sum.txt" | cut -d' ' -f1)" ]; then
             install -m 0755 "$TMP/k3s" /usr/local/bin/k3s
-            INSTALL_K3S_SKIP_DOWNLOAD=true k3s_install
+            export INSTALL_K3S_SKIP_DOWNLOAD=true
+            k3s_install
           else
             k3s_install
           fi
