@@ -1,5 +1,5 @@
 # Szablon cloud-init (Go template) dla węzłów Karpentera. NIE zawiera sekretów: tokeny są w osobnym Secret
-# `karpenter-template-values` (klucze K3sURL, K3sToken, K3sVersion, TsAuthKey), tworzonym ręcznie z Infisical.
+# `karpenter-template-values` (klucze K3sURL, opcjonalny K3sURLFallback, K3sToken, K3sVersion, TsAuthKey), tworzonym ręcznie z Infisical.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -147,7 +147,9 @@ stringData:
           # więc gdy główny (master w KRA) nie odpowiada, bierzemy zapasowy. /ping to niezalogowany endpoint supervisora k3s
           K3S_SERVER="{{ get .Values "K3sURL" }}"
           K3S_SERVER_FALLBACK="{{ get .Values "K3sURLFallback" }}"
-          if ! curl -ksS -m 10 "$K3S_SERVER/ping" >/dev/null 2>&1 && [ -n "$K3S_SERVER_FALLBACK" ]; then
+          # sukces = odpowiedź 2xx z treścią "pong" (curl -f odrzuca 4xx/5xx); trzy próby, żeby pojedynczy timeout nie wyzwalał zapasowego
+          k3s_ping() { for _ in 1 2 3; do curl -fksS -m 10 "$1/ping" 2>/dev/null | grep -q pong && return 0; sleep 3; done; return 1; }
+          if ! k3s_ping "$K3S_SERVER" && [ -n "$K3S_SERVER_FALLBACK" ]; then
             echo "join-k3s: $K3S_SERVER nie odpowiada, używam zapasowego $K3S_SERVER_FALLBACK" >&2
             K3S_SERVER="$K3S_SERVER_FALLBACK"
           fi
