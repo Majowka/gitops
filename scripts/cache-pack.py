@@ -7,7 +7,8 @@
 Generated per zone: apps/registry-cache{,-gcr,-mcr}/manifests/zone-<z>.yaml (Docker Hub, mirror.gcr.io, MCR),
 apps/registry-cache/manifests/zone-<z>-ghcr.yaml (ghcr.io proxy for containerd), zone-<z>-ghcr-blobs.yaml (ghcr.io
 layer store for the runners' dockerd and buildkit), apps/apt-cache/manifests/zone-<z>.yaml (apt),
-apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache), zone-<z>-ecr.yaml (public.ecr.aws), zone-<z>-pypi.yaml (PyPI, proxpi),
+apps/registry-cache/manifests/zone-<z>-actions-cache.yaml (GitHub Actions cache), zone-<z>-ecr.yaml (public.ecr.aws), zone-<z>-quay.yaml and zone-<z>-rhel.yaml (quay.io and
+registry.access.redhat.com, only zones that list their ClusterIP), zone-<z>-pypi.yaml (PyPI, proxpi),
 zone-<z>-npm.yaml (npm, Verdaccio), zone-<z>-go.yaml (Go modules, Athens), zone-<z>-toolcache.yaml (setup-* tool cache) and its shared
 toolcache-config.yaml. Also checks that the apt
 watchdog and the Karpenter cloud-init know every zone.
@@ -28,6 +29,8 @@ COMPONENTS = {
     "gcr": ("gcr.yaml", "apps/registry-cache-gcr/manifests/zone-{z}.yaml", "gcr"),
     "mcr": ("mcr.yaml", "apps/registry-cache-mcr/manifests/zone-{z}.yaml", "mcr"),
     "ecr": ("ecr.yaml", "apps/registry-cache/manifests/zone-{z}-ecr.yaml", "ecr"),
+    "quay": ("quay.yaml", "apps/registry-cache/manifests/zone-{z}-quay.yaml", "quay"),
+    "rhel": ("rhel.yaml", "apps/registry-cache/manifests/zone-{z}-rhel.yaml", "rhel"),
     "ghcr": ("ghcr.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr.yaml", "ghcr"),
     "ghcr_blobs": ("ghcr-blobs.yaml", "apps/registry-cache/manifests/zone-{z}-ghcr-blobs.yaml", "ghcr_blobs"),
     "apt": ("apt.yaml", "apps/apt-cache/manifests/zone-{z}.yaml", "apt"),
@@ -37,6 +40,8 @@ COMPONENTS = {
     "go": ("go.yaml", "apps/registry-cache/manifests/zone-{z}-go.yaml", "go"),
     "toolcache": ("toolcache.yaml", "apps/registry-cache/manifests/zone-{z}-toolcache.yaml", "toolcache"),
 }
+# containerd-only mirrors, opt-in: a zone gets one by listing its ClusterIP in `ips`
+OPTIONAL = ("quay", "rhel")
 TOOLCACHE_CONFIG = "apps/registry-cache/manifests/toolcache-config.yaml"
 TOOLCACHE_FILES = ("fetch.py", "want.json", "nginx.conf")
 SERVICE_CIDR = ipaddress.ip_network("10.43.0.0/16")  # k3s default; a zone on another cluster sets `service_cidr`
@@ -85,7 +90,7 @@ def components(spec):
     names = list(COMPONENTS)
     if spec.get("legacy_hub_gcr_mcr"):
         names = [n for n in names if n not in ("hub", "gcr", "mcr")]
-    return [n for n in names if n not in spec.get("skip", [])]
+    return [n for n in names if n not in spec.get("skip", []) and (n not in OPTIONAL or n in spec["ips"])]
 
 
 def size_caps(sizes, caps):
@@ -114,7 +119,8 @@ def render():
         except ValueError as e:
             errors.append(f"{z}: service_cidr: {e}")
             continue
-        for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
+        mirrors = ["hub", "gcr", "mcr", "ghcr", "ecr"] + [k for k in OPTIONAL if k in spec["ips"]]
+        for k in mirrors:
             ip = spec["ips"][k]
             if ipaddress.ip_address(ip) not in cidr:
                 errors.append(f"{z}: {k} ClusterIP {ip} outside {cidr}")
@@ -141,7 +147,7 @@ def render():
             tpl, out, size_key = COMPONENTS[name]
             t = (PACK / "templates" / tpl).read_text(encoding="utf-8")
             t = t.replace("@PLACEMENT@\n", placement(z, spec))
-            for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
+            for k in mirrors:
                 t = t.replace(f"@IP_{k.upper()}@", spec["ips"][k])
             for k, v in sizes.items():
                 t = t.replace(f"@SIZE_{k.upper()}@", v)
@@ -194,7 +200,7 @@ def cross_checks(cfg):
             if f'ZONES="' not in watchdog or z not in watchdog.split('ZONES="', 1)[1].split('"', 1)[0].split():
                 errors.append(f"apt watchdog: zone {z} missing from ZONES")
         if "nodepool" in spec["placement"]:
-            for k in ("hub", "gcr", "mcr", "ghcr", "ecr"):
+            for k in ["hub", "gcr", "mcr", "ghcr", "ecr"] + [k for k in OPTIONAL if k in spec["ips"]]:
                 if f'"http://{spec["ips"][k]}:5000"' not in cloud_init:
                     errors.append(f"karpenter cloud-init registries.yaml: {z} {k} mirror {spec['ips'][k]} missing")
     if '[registry."ghcr.io"]' not in runners:

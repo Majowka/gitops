@@ -50,6 +50,12 @@ stringData:
             public.ecr.aws:
               endpoint:
                 - "http://10.43.92.103:5000"
+            quay.io:
+              endpoint:
+                - "http://10.43.92.104:5000"
+            registry.access.redhat.com:
+              endpoint:
+                - "http://10.43.92.105:5000"
       # Pomiar ruchu (kra-flow): jądro liczy bajty tylko dla połączeń otwartych po włączeniu licznika, więc
       # włączamy go przed Tailscale i k3s. Moduł ładowany wcześniej, żeby sysctl istniał po restarcie.
       - path: /etc/modules-load.d/conntrack-acct.conf
