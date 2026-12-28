@@ -163,6 +163,23 @@ template:
         volumeMounts:
           - name: toolcache
             mountPath: /toolcache
+      # Job-started hook: one line in the pod log links the runner pod to its job (Grafana "KRA: ruch").
+      # The runner fails every job if the hook file is missing, so an init container writes it before the start.
+      - name: init-job-hook
+        image: ghcr.io/majowka/arc-runner:latest
+        command:
+          - /bin/sh
+          - -c
+          - |
+            cat > /hooks/job-started.sh <<'HOOK'
+            #!/bin/bash
+            echo "ci-job repo=\"$GITHUB_REPOSITORY\" workflow=\"${GITHUB_WORKFLOW//\"/}\" ghjob=\"$GITHUB_JOB\" run=\"$GITHUB_RUN_ID\"" 2>/dev/null >/proc/1/fd/1 || true
+            exit 0
+            HOOK
+            chmod 0755 /hooks/job-started.sh
+        volumeMounts:
+          - name: job-hooks
+            mountPath: /hooks
     containers:
       - name: runner
         image: ghcr.io/majowka/arc-runner:latest
@@ -177,11 +194,15 @@ template:
         env:
           - name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER
             value: "false"
+          - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+            value: /home/runner/hooks/job-started.sh
         volumeMounts:
           - name: work
             mountPath: /home/runner/_work
           - name: toolcache
             mountPath: /home/runner/_work/_tool
+          - name: job-hooks
+            mountPath: /home/runner/hooks
     volumes:
       # See init-toolcache.
       - name: toolcache
@@ -189,4 +210,6 @@ template:
           path: /var/lib/arc-runner-toolcache
           type: DirectoryOrCreate
       - name: work
+        emptyDir: {}
+      - name: job-hooks
         emptyDir: {}
