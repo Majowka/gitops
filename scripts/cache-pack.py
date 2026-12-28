@@ -199,7 +199,7 @@ def cross_checks(cfg):
         if "apt" in components(spec) or z in ("ldc", "sysclay"):
             if f'ZONES="' not in watchdog or z not in watchdog.split('ZONES="', 1)[1].split('"', 1)[0].split():
                 errors.append(f"apt watchdog: zone {z} missing from ZONES")
-        if "nodepool" in spec["placement"]:
+        if spec.get("karpenter") or "nodepool" in spec["placement"]:
             for k in ["hub", "gcr", "mcr", "ghcr", "ecr"] + [k for k in OPTIONAL if k in spec["ips"]]:
                 if f'"http://{spec["ips"][k]}:5000"' not in cloud_init:
                     errors.append(f"karpenter cloud-init registries.yaml: {z} {k} mirror {spec['ips'][k]} missing")
