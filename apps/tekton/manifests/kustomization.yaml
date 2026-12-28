@@ -1,6 +1,8 @@
 # Tekton Pipelines + Triggers (+ core interceptors github/cel) from the upstream releases, pinned.
 # Used by apps/ai-factory (Majowka/ai-software-factory). Bump: change the three versions together and check
 # https://github.com/tektoncd/pipeline/releases and https://github.com/tektoncd/triggers/releases (compatibility table).
+# The 5 core ClusterInterceptors are deleted from this render and kept (hand copy of the interceptors.yaml above)
+# in apps/tekton-interceptors/manifests/interceptors.yaml: copy them again from the new interceptors.yaml when bumping Triggers.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
