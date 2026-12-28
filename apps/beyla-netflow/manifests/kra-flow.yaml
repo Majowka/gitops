@@ -162,6 +162,18 @@ data:
                     log(kind="error", error=f"pods: {error}")
             return self.pods.get(address)
 
+        def network(self, ip):
+            """(węzeł, strefa) podsieci podów z tym adresem. Nieznana to zwykle nowy węzeł Karpentera:
+            pytamy API od razu (nie częściej niż co minutę), żeby nie zaliczyć ruchu w KRA jako wyjścia."""
+            for attempt in (0, 1):
+                for network, node, zone in self.cidrs:
+                    if ip in network:
+                        return node, zone
+                if attempt or time.monotonic() - self.nodes_at < 60:
+                    return None
+                self.nodes_at = float("-inf")
+                self.refresh_nodes()
+
         def refresh_nodes(self):
             if time.monotonic() - self.nodes_at < 600 and self.cidrs:
                 return
@@ -392,10 +404,9 @@ data:
                 who = f"host/{name}"
             zone, peer = "internet", str(remote)
             if remote in PODS:
-                for network, node, node_zone in self.kube.cidrs:
-                    if remote in network:
-                        zone, peer = ("kra" if node_zone == ZONE else "tailscale"), f"pod@{node}"
-                        break
+                if found := self.kube.network(remote):
+                    node, node_zone = found
+                    zone, peer = ("kra" if node_zone == ZONE else "tailscale"), f"pod@{node}"
                 else:
                     zone = "tailscale"
             elif str(remote) in self.kube.node_ips:
@@ -621,7 +632,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "ca554bd94ead"
+        config-revision: "6823e9999e05"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
