@@ -262,7 +262,8 @@ template:
               "insecure-registries": [
                 "registry-cache-${ZONE}.${NS}:5000",
                 "registry-cache-gcr-${ZONE}.${NS}:5000",
-                "registry-cache-mcr-${ZONE}.${NS}:5000"
+                "registry-cache-mcr-${ZONE}.${NS}:5000",
+                "mcr.microsoft.com"
               ]
             }
             EOF
