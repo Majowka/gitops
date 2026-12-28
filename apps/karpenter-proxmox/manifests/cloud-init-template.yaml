@@ -50,6 +50,16 @@ stringData:
             public.ecr.aws:
               endpoint:
                 - "http://10.43.92.103:5000"
+      # Pomiar ruchu (kra-flow): jądro liczy bajty tylko dla połączeń otwartych po włączeniu licznika, więc
+      # włączamy go przed Tailscale i k3s. Moduł ładowany wcześniej, żeby sysctl istniał po restarcie.
+      - path: /etc/modules-load.d/conntrack-acct.conf
+        permissions: '0644'
+        content: |
+          nf_conntrack
+      - path: /etc/sysctl.d/99-conntrack-acct.conf
+        permissions: '0644'
+        content: |
+          net.netfilter.nf_conntrack_acct = 1
       - path: /root/.tskey
         permissions: '0600'
         content: {{ get .Values "TsAuthKey" | quote }}
@@ -100,4 +110,5 @@ stringData:
     runcmd:
       - systemctl enable --now qemu-guest-agent
       - swapoff -a
+      - modprobe nf_conntrack && sysctl -w net.netfilter.nf_conntrack_acct=1
       - /usr/local/bin/join-k3s.sh
