@@ -2,6 +2,8 @@
 # in the cluster OpenAPI, so tekton's RespectIgnoreDifferences=true makes every tekton sync fail with
 # "expected kind, but got map". This Application deliberately has NO RespectIgnoreDifferences and never prunes
 # (the caBundle is not in the target, and server-side apply leaves fields owned by other managers alone).
+# No resources-finalizer on purpose: if this Application is ever deleted (e.g. a revert, root prunes it), the
+# interceptors must stay in the cluster; Prune=false does not stop a cascading delete.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -9,8 +11,6 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/compare-options: ServerSideDiff=true
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
   source:
