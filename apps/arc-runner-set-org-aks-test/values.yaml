@@ -48,7 +48,9 @@ controllerServiceAccount:
   namespace: arc-systems
 githubConfigUrl: "https://github.com/majowka"
 githubConfigSecret: "arc-github-secret-org"
-runnerGroup: "arc-org-pool-azure"
+# Default runner group (like the earlier k3s-arc-toolcache-test): gitops is a PUBLIC repo and arc-org-pool-azure has allows_public_repositories=false, so GitHub never
+# assigned the E2E jobs to a set in that group (found 2026-12-28). Do not enable public repos on arc-org-pool-azure for this.
+runnerGroup: "Default"
 runnerScaleSetName: "aks-cache-test"
 # Labels in the production style ([self-hosted, <name>]): name-only matching and the single label [aks-cache-test] both left the E2E jobs unassigned
 # (2026-12-27); this tests whether the production form works. Not verified yet.
