@@ -143,9 +143,17 @@ stringData:
           TSIP=$(tailscale ip -4 | head -1)
           # k3s: skrypt i plik sha256 prosto z https (małe), binarka (ok. 70 MB) przez cache po HTTP, sprawdzana sumą z https;
           # przy dowolnym błędzie zwykła instalacja z internetu
+          # Serwer API do rejestracji: nowy węzeł zna tylko ten jeden adres (listę masterów agent dostaje dopiero po dołączeniu),
+          # więc gdy główny (master w KRA) nie odpowiada, bierzemy zapasowy. /ping to niezalogowany endpoint supervisora k3s
+          K3S_SERVER="{{ get .Values "K3sURL" }}"
+          K3S_SERVER_FALLBACK="{{ get .Values "K3sURLFallback" }}"
+          if ! curl -ksS -m 10 "$K3S_SERVER/ping" >/dev/null 2>&1 && [ -n "$K3S_SERVER_FALLBACK" ]; then
+            echo "join-k3s: $K3S_SERVER nie odpowiada, używam zapasowego $K3S_SERVER_FALLBACK" >&2
+            K3S_SERVER="$K3S_SERVER_FALLBACK"
+          fi
           k3s_install() {
             INSTALL_K3S_VERSION="{{ get .Values "K3sVersion" }}" \
-              K3S_URL="{{ get .Values "K3sURL" }}" K3S_TOKEN="$(cat /root/.k3stok)" \
+              K3S_URL="$K3S_SERVER" K3S_TOKEN="$(cat /root/.k3stok)" \
               sh "$TMP/k3s-install.sh" agent \
               --node-name {{ .Metadata.Hostname }} --node-ip "$TSIP" --flannel-iface tailscale0 \
               --kubelet-arg "provider-id={{ .Metadata.ProviderID }}" \
