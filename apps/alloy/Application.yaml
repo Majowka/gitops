@@ -166,14 +166,15 @@ spec:
 
               loki.process "filter" {
                 // runner containers: ship only failure-relevant lines (job logs live in GitHub)
+                // and the one "ci-job ..." line of the job-started hook (pod -> job, Grafana "KRA: ruch")
                 stage.match {
-                  selector = `{namespace="arc-runners", container="runner"} !~ "(?i)(error|fail|panic|oom|killed|exit code|exception|fatal)"`
+                  selector = `{namespace="arc-runners", container="runner"} !~ "(?i)(error|fail|panic|oom|killed|exit code|exception|fatal)" !~ "^ci-job "`
                   action   = "drop"
                 }
                 // health checks and debug noise (raw strings: Alloy does not unescape backticks)
                 // kra-flow to liczniki w JSON: pod albo host o nazwie "debug" nie jest szumem
                 stage.match {
-                  selector = `{namespace=~".+", app!="kra-flow"}`
+                  selector = `{namespace=~".+", app!="kra-flow"} !~ "^ci-job "`
                   stage.drop {
                     expression = `(?i)(GET /(healthz|livez|readyz|health)\b|level=debug|\bDEBUG\b)`
                   }
