@@ -1,6 +1,6 @@
 # E2E TEST scale set for the AKS cache (PR #879 + cache-pack zone azpl). Copy of
 # apps/arc-runner-set-org-aks-burst/values.yaml with its OWN scale set name and label
-# (`runs-on: aks-cache-test`), so production jobs (self-hosted, builder-org) never land
+# (`runs-on: [self-hosted, aks-cache-test]`), so production jobs (self-hosted, builder-org) never land
 # here and test jobs never land on production runners. maxRunners 3 = the 3-runners-per-node
 # packing test. Remove this app after the E2E result is recorded in #879.
 # KEEP IN SYNC with arc-runner-set-org-aks-burst while the test runs.
@@ -27,7 +27,7 @@
 # name in the same group.
 #
 # GitHub-side identity otherwise copied from arc-runner-set-org (githubConfigUrl); the production sets pool `runs-on: [self-hosted, builder-org]`
-# across both clusters, this test set does NOT (no scaleSetLabels, see below).
+# across both clusters, this test set uses its own labels [self-hosted, aks-cache-test] (see scaleSetLabels below).
 # "aks-burst" naming elsewhere (Application names, SA names) is kept as
 # named already and unaffected by this fix — only the GitHub-side
 # runnerScaleSetName/runnerGroup identity changes here, not cluster-local
