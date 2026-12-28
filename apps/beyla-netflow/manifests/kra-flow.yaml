@@ -1,0 +1,674 @@
+# Ciągły pomiar ruchu węzłów KRA: kto, dokąd, którędy i ile (Majowka/infrastructure#2503).
+# Co minutę linie JSON na stdout; Alloy zapisuje je do własnego Lokiego ({namespace="monitoring", app="kra-flow"}),
+# retencja 3 dni. Raport: Majowka/infrastructure scripts/helpers/kra_report.py.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kra-flow
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kra-flow
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kra-flow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kra-flow
+subjects:
+  - kind: ServiceAccount
+    name: kra-flow
+    namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kra-flow
+  namespace: monitoring
+data:
+  collect.py: |
+    """Ciągły pomiar ruchu węzła: kto, dokąd, którędy i ile. Co minutę linie JSON na stdout.
+
+    Liczniki pochodzą z conntrack (netlink): zrzut co 10 s i zdarzenia zamknięcia połączeń,
+    więc nic nie ginie między zrzutami i nie trzeba czytać pakietów (poza ClientHello dla nazwy).
+    """
+    import collections
+    import ipaddress
+    import json
+    import os
+    import select
+    import socket
+    import ssl
+    import struct
+    import threading
+    import time
+    import urllib.parse
+    import urllib.request
+
+    NODE = os.environ["NODE_NAME"]
+    ZONE = os.environ.get("ZONE", "kra")
+    LAN = ipaddress.ip_network(os.environ.get("LAN", "10.99.0.0/24"))
+    PODS = ipaddress.ip_network("10.42.0.0/16")
+    TAILNET = ipaddress.ip_network("100.64.0.0/10")
+    INTERVAL = float(os.environ.get("INTERVAL", "60"))
+    POLL = 10
+    MAX_ROWS = 200          # na węzeł i minutę; reszta trafia do wiersza "pozostałe"
+    SA = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+
+    def attrs(data):
+        found = {}
+        while len(data) >= 4:
+            length, kind = struct.unpack_from("=HH", data)
+            if length < 4:
+                break
+            found[kind & 0x3FFF] = data[4:length]
+            data = data[(length + 3) & ~3:]
+        return found
+
+
+    def parse_tuple(data):
+        top = attrs(data)
+        ip, proto = attrs(top.get(1, b"")), attrs(top.get(2, b""))
+        src, dst = ip.get(1) or ip.get(3), ip.get(2) or ip.get(4)
+        if not src or not dst or 1 not in proto:
+            return None
+        port = lambda key: struct.unpack("!H", proto[key][:2])[0] if key in proto else 0
+        return (ipaddress.ip_address(src), port(2), ipaddress.ip_address(dst), port(3), proto[1][0])
+
+
+    def receive(sock):
+        """Datagram netlink; obcięty to błąd, bo brakujących wpisów nie widać po samych długościach."""
+        data, _, flags, _ = sock.recvmsg(1 << 16)
+        if flags & socket.MSG_TRUNC:
+            raise OSError("netlink: obcięty datagram")
+        return data
+
+
+    def parse_messages(data):
+        """(typ, id, orig, reply, bajty_orig, bajty_reply) dla każdego wpisu conntrack."""
+        while len(data) >= 16:
+            length, kind, flags = struct.unpack_from("=IHH", data)
+            if not 16 <= length <= len(data) or (kind == 2 and length < 20):
+                yield 2, None, None, None, "nieprawidłowa długość wiadomości", None
+                break
+            if flags & 0x10:                  # NLM_F_DUMP_INTR: tabela zmieniła się w trakcie zrzutu
+                yield -1, None, None, None, None, None
+            if kind == 2:                     # NLMSG_ERROR: niesie ujemne errno
+                code = -struct.unpack_from("=i", data, 16)[0]
+                data = data[(length + 3) & ~3:]
+                yield 2, None, None, None, f"errno {code}", None
+                continue
+            body, data = data[20:length], data[(length + 3) & ~3:]
+            if kind >> 8 != 1:
+                yield kind, None, None, None, None, None
+                continue
+            top = attrs(body)
+            orig, reply = parse_tuple(top.get(1, b"")), parse_tuple(top.get(2, b""))
+            # None: połączenie sprzed włączenia nf_conntrack_acct, bez licznika
+            counter = lambda key: struct.unpack("!Q", attrs(top[key]).get(2, bytes(8)))[0] if key in top else None
+            if orig and reply:
+                yield kind, top.get(12), orig, reply, counter(9), counter(10)
+
+
+    class Kube:
+        """Nazwy podów i strefy węzłów. Pytamy API tylko o to, czego brakuje."""
+
+        def __init__(self):
+            self.pods, self.cidrs, self.node_ips = {}, [], {}
+            self.pods_at = self.nodes_at = 0.0
+
+        def get(self, path):
+            with open(f"{SA}/token", encoding="utf-8") as handle:
+                token = handle.read()
+            url = f"https://{os.environ['KUBERNETES_SERVICE_HOST']}:{os.environ['KUBERNETES_SERVICE_PORT']}{path}"
+            request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+            context = ssl.create_default_context(cafile=f"{SA}/ca.crt")
+            with urllib.request.urlopen(request, context=context, timeout=10) as response:
+                return json.load(response)["items"]
+
+        def own(self, ip):
+            """Czy adres należy do podów tego węzła."""
+            return any(node == NODE and ip in network for network, node, _ in self.cidrs)
+
+        def pod(self, ip):
+            """Nazwa poda z tego węzła. API pytamy tylko o adresy z naszej puli, nie częściej niż co 15 s."""
+            if not self.own(ip):
+                return None
+            address = str(ip)
+            age = time.monotonic() - self.pods_at
+            if age > 15:
+                self.pods_at = time.monotonic()
+                query = urllib.parse.urlencode({"fieldSelector": f"spec.nodeName={NODE}"})
+                try:
+                    found = {}
+                    for item in self.get(f"/api/v1/pods?{query}"):
+                        listed = item["status"].get("podIP")
+                        finished = item["status"].get("phase") in ("Succeeded", "Failed")
+                        if listed and not finished and not item["spec"].get("hostNetwork"):
+                            meta = item["metadata"]
+                            found[listed] = f"{meta['namespace']}/{meta['name']}"
+                    self.pods = found          # zastąpienie: adres po skasowanym podzie bywa użyty ponownie
+                except (OSError, ValueError, KeyError) as error:
+                    log(kind="error", error=f"pods: {error}")
+            return self.pods.get(address)
+
+        def refresh_nodes(self):
+            if time.monotonic() - self.nodes_at < 600 and self.cidrs:
+                return
+            self.nodes_at = time.monotonic()
+            try:
+                cidrs, ips = [], {}
+                for item in self.get("/api/v1/nodes"):
+                    name = item["metadata"]["name"]
+                    zone = item["metadata"]["labels"].get("topology.kubernetes.io/zone", "?")
+                    if item["spec"].get("podCIDR"):
+                        cidrs.append((ipaddress.ip_network(item["spec"]["podCIDR"]), name, zone))
+                    for address in item["status"].get("addresses", []):
+                        if address["type"] == "InternalIP":
+                            ips[address["address"]] = (name, zone)
+                self.cidrs, self.node_ips = cidrs, ips
+            except (OSError, ValueError, KeyError) as error:
+                log(kind="error", error=f"nodes: {error}")
+
+
+    def log(**record):
+        print(json.dumps(record, ensure_ascii=False, separators=(",", ":")), flush=True)
+
+
+    def local_addresses():
+        found, previous = set(), None
+        with open("/proc/net/fib_trie", encoding="utf-8") as handle:
+            for line in handle:
+                word = line.split()
+                if word[:1] == ["|--"]:
+                    previous = word[1]
+                elif word[:3] == ["/32", "host", "LOCAL"] and previous:
+                    found.add(ipaddress.ip_address(previous))
+        try:
+            with open("/proc/net/if_inet6", encoding="utf-8") as handle:
+                found.update(ipaddress.ip_address(bytes.fromhex(line.split()[0])) for line in handle)
+        except FileNotFoundError:
+            pass
+        return found
+
+
+    def processes():
+        """Gniazdo hosta -> (nazwa procesu, i-węzły). TCP: (6, port lokalny, port zdalny), UDP: (17, port lokalny, 0)."""
+        inodes = {}
+        for proto, name in ((6, "tcp"), (6, "tcp6"), (17, "udp"), (17, "udp6")):
+            try:
+                with open(f"/proc/net/{name}", encoding="utf-8") as handle:
+                    for line in list(handle)[1:]:
+                        word = line.split()
+                        lport, rport = (int(end.rsplit(":", 1)[1], 16) for end in word[1:3])
+                        inodes[f"socket:[{word[9]}]"] = (proto, lport, rport if proto == 6 else 0)
+            except OSError:
+                continue
+        found = {}
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                for fd in os.listdir(f"/proc/{pid}/fd"):
+                    inode = os.readlink(f"/proc/{pid}/fd/{fd}")
+                    if key := inodes.get(inode):
+                        with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as handle:
+                            comm = handle.read().strip()      # nazwa procesu to dowolne bajty
+                        name, owned = found.get(key, (comm, set()))
+                        # ten sam klucz u różnych procesów (inne adresy lokalne): nie zgadujemy
+                        found[key] = (name if name == comm else "?", owned | {inode})
+            except OSError:
+                continue
+        return found
+
+
+    def address(raw, family):
+        found = ipaddress.ip_address(raw[:4] if family == socket.AF_INET else raw[:16])
+        return getattr(found, "ipv4_mapped", None) or found
+
+
+    def socket_bytes():
+        """(adres, port, zdalny adres, port) -> (wysłane, odebrane) dla gniazd TCP hosta."""
+        found = {}
+        with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4) as sock:
+            for family in (socket.AF_INET, socket.AF_INET6):
+                sock.send(struct.pack("=IHHIIBBBBI48x", 72, 20, 0x301, 1, 0, family, 6, 2, 0, 0xFFFFFFFF))
+                done = False
+                while not done:
+                    data = receive(sock)
+                    while len(data) >= 16:
+                        length, kind, flags = struct.unpack_from("=IHH", data)
+                        if flags & 0x10 or not 16 <= length <= len(data) or (kind == 2 and length < 20):
+                            raise OSError("sock_diag: zrzut niepełny")
+                        if kind == 2:
+                            raise OSError(f"sock_diag: netlink errno {-struct.unpack_from('=i', data, 16)[0]}")
+                        if kind == 3:
+                            done = True
+                            break
+                        body, data = data[16:length], data[(length + 3) & ~3:]
+                        info = attrs(body[72:]).get(2, b"")
+                        if len(info) < 136:
+                            continue
+                        sport, dport = struct.unpack_from("!HH", body, 4)
+                        key = (address(body[8:24], family), sport, address(body[24:40], family), dport)
+                        found[key] = struct.unpack_from("=QQ", info, 120)
+        return found
+
+
+    def from_socket(tcp, orig, reply):
+        """Liczniki w kierunkach conntrack (orig, reply) z gniazda hosta albo (None, None)."""
+        source, sport, target, dport, proto = orig
+        server, server_port, client, client_port, _ = reply
+        if proto != 6:
+            return None, None
+        # gniazdo klienta zna adres sprzed DNAT (np. ClusterIP), nie przetłumaczony
+        if pair := tcp.get((source, sport, target, dport)):
+            return pair
+        if pair := tcp.get((server, server_port, client, client_port)):
+            return pair[1], pair[0]
+        return None, None
+
+
+    def interface_bytes(names):
+        found = {}
+        with open("/proc/net/dev", encoding="utf-8") as handle:
+            for line in handle:
+                name, _, rest = line.partition(":")
+                if name.strip() in names:
+                    word = rest.split()
+                    found[name.strip()] = (int(word[0]), int(word[8]))
+        return found
+
+
+    def server_name(data):
+        """SNI z ramki Ethernet z TLS ClientHello albo None."""
+        try:
+            ihl = (data[14] & 15) * 4
+            tcp = 14 + ihl
+            hello = data[tcp + (data[tcp + 12] >> 4) * 4:]
+            if hello[0] != 22 or hello[5] != 1:
+                return None
+            pos = 43
+            pos += 1 + hello[pos]
+            pos += 2 + int.from_bytes(hello[pos:pos + 2], "big")
+            pos += 1 + hello[pos]
+            pos += 2
+            while pos + 4 <= len(hello):
+                kind, size = struct.unpack_from("!HH", hello, pos)
+                if kind == 0:
+                    length = int.from_bytes(hello[pos + 7:pos + 9], "big")
+                    return hello[pos + 9:pos + 9 + length].decode("ascii")
+                pos += 4 + size
+        except (IndexError, struct.error, UnicodeDecodeError):
+            return None
+        return None
+
+
+    # tcp dst 443 z rekordem TLS handshake na początku danych; reszta nie opuszcza jądra
+    HELLO_FILTER = [
+        (0x28, 0, 0, 12), (0x15, 0, 15, 0x0800), (0x30, 0, 0, 23), (0x15, 0, 13, 6),
+        (0x28, 0, 0, 20), (0x45, 11, 0, 0x1FFF), (0xB1, 0, 0, 14), (0x48, 0, 0, 16),
+        (0x15, 0, 8, 443), (0x50, 0, 0, 26), (0x54, 0, 0, 0xF0), (0x74, 0, 0, 2),
+        (0x0C, 0, 0, 0), (0x07, 0, 0, 0), (0x50, 0, 0, 14), (0x15, 0, 1, 22),
+        (0x06, 0, 0, 4096), (0x06, 0, 0, 0),
+    ]
+
+
+    def sniff_names(interfaces, names, state):
+        import ctypes
+        program = b"".join(struct.pack("HBBI", *line) for line in HELLO_FILTER)
+        buffer = ctypes.create_string_buffer(program)
+        sockets = []
+        for interface in interfaces:
+            try:
+                sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
+                sock.setsockopt(socket.SOL_SOCKET, 26,
+                                struct.pack("HL", len(HELLO_FILTER), ctypes.addressof(buffer)))
+                sock.bind((interface, 3))
+                sockets.append(sock)
+            except OSError as error:
+                log(kind="error", error=f"sni {interface}: {error}")
+        while sockets:
+            state["sockets"] = len(sockets)
+            for sock in select.select(sockets, [], [])[0]:
+                try:
+                    data = sock.recv(4096)
+                except OSError as error:
+                    log(kind="error", error=f"sni: {error}")
+                    sockets.remove(sock)
+                    state["sockets"] = len(sockets)
+                    continue
+                name = server_name(data)
+                if name:
+                    if len(names) > 20000:
+                        names.clear()
+                    tcp = 14 + (data[14] & 15) * 4
+                    sport, dport = struct.unpack_from("!HH", data, tcp)
+                    names[(ipaddress.ip_address(data[26:30]), sport,
+                           ipaddress.ip_address(data[30:34]), dport)] = name
+
+
+    class Accounting:
+        def __init__(self, kube, names):
+            self.kube, self.names = kube, names
+            self.seen = {}              # id -> (bajty orig, bajty reply, opis)
+            self.rows = collections.defaultdict(lambda: [0, 0])
+            self.local = set()
+            self.missing = collections.Counter()
+            self.procs, self.before = {}, {}   # spis gniazd z bieżącego i poprzedniego zrzutu
+
+        def describe(self, orig, reply, live=True):
+            """(kto, strefa, cel, port, proto, lokalny_to_nadawca) albo None dla ruchu nieliczonego."""
+            source, sport, _, dport, proto = orig
+            server, server_port, _, _, _ = reply   # po DNAT: prawdziwy adres serwera
+            mine = lambda ip: ip in self.local or self.kube.own(ip)
+            if mine(source):
+                local, lport, remote, rport, sends = source, sport, server, server_port, True
+            elif mine(server):
+                local, lport, remote, rport, sends = server, server_port, source, sport, False
+            else:
+                return None
+            if local.is_loopback or remote.is_loopback or remote.is_multicast:
+                return None
+            if proto == 17 and 8472 in (sport, dport):
+                return None                        # opakowanie flannel: liczymy ruch podów w środku
+            ours = local not in self.local and self.kube.own(local)   # nie adres cni0/flannel węzła
+            who = self.kube.pod(local) if ours else None
+            if not who and ours:
+                who = f"pod/{local}"               # pod zniknął, zanim poznaliśmy nazwę
+            if not who:
+                name = "?"          # po zamknięciu port mógł już przejść do innego procesu
+                if live:
+                    # port zdalny tak, jak widzi go gniazdo: u klienta sprzed DNAT
+                    name = self.owner(proto, lport, dport if sends else sport, sends)
+                who = f"host/{name}"
+            zone, peer = "internet", str(remote)
+            if remote in PODS:
+                for network, node, node_zone in self.kube.cidrs:
+                    if remote in network:
+                        zone, peer = ("kra" if node_zone == ZONE else "tailscale"), f"pod@{node}"
+                        break
+                else:
+                    zone = "tailscale"
+            elif str(remote) in self.kube.node_ips:
+                node, node_zone = self.kube.node_ips[str(remote)]
+                zone, peer = ("kra" if node_zone == ZONE else "tailscale"), node
+            elif remote in LAN or remote in self.local:
+                zone = "kra"
+            elif remote in TAILNET:
+                zone = "tailscale"
+            elif remote.is_private or remote.is_link_local:
+                zone = "private"
+            if who == "host/tailscaled" and zone == "internet":
+                zone = "wire"                      # zaszyfrowana koperta ruchu "tailscale": nie sumować
+            port = rport if rport < 32768 or lport >= 32768 else lport
+            return who, zone, peer, port, proto, sends
+
+        def owner(self, proto, lport, rport, sends):
+            """Proces, który na pewno ma to połączenie, albo "?"."""
+            if proto == 6:          # para portów; połączenie przychodzące może jeszcze czekać na gnieździe nasłuchu
+                found = self.procs.get((6, lport, rport)) or (None if sends else self.procs.get((6, lport, 0)))
+                return found[0] if found else "?"
+            # UDP nie wskazuje drugiej strony: port mógł właśnie przejść do innego procesu, więc
+            # ufamy tylko gniazdu, które istniało już przy poprzednim zrzucie
+            now, old = self.procs.get((proto, lport, 0)), self.before.get((proto, lport, 0))
+            return now[0] if now and old and now[1] & old[1] else "?"
+
+        def expire(self, alive):
+            """Wpis znika ze zrzutu, zanim przeczytamy jego zdarzenie zamknięcia, więc czekamy 3 zrzuty."""
+            for key in [k for k in self.seen if k not in alive]:
+                self.missing[key] += 1
+                if self.missing[key] >= 3:
+                    del self.seen[key], self.missing[key]
+                    self.names.pop(key[1][:4], None)
+            for key in [k for k in self.missing if k in alive or k not in self.seen]:
+                del self.missing[key]
+
+        def baseline(self, ident, orig, reply, first, second):
+            """Zapamiętaj liczniki bez liczenia: to ruch sprzed startu albo sprzed pierwszego odczytu."""
+            self.seen[(ident, orig)] = (first, second, self.describe(orig, reply), None)
+
+        def forget(self, ident, orig):
+            self.seen.pop((ident, orig), None)
+            self.names.pop(orig[:4], None)      # nazwa nie przechodzi na następne połączenie o tej krotce
+
+        def closed(self, ident, orig, reply, first, second, starting, counts):
+            """Zdarzenie zamknięcia. Przy starcie bez licznika początkowego nie liczymy całego życia
+            połączenia; pominięte zdarzenia są widoczne w statusie."""
+            if first is not None and (not starting or (ident, orig) in self.seen):
+                self.add(ident, orig, reply, first, second, closed=True)
+                return
+            counts["closed_uncounted" if first is None else "closed_at_start"] += 1
+            self.forget(ident, orig)
+
+        def add(self, ident, orig, reply, first, second, closed):
+            key = (ident, orig)
+            before_first, before_second, what, name = self.seen.get(key) or (0, 0, None, None)
+            # ponownie także wtedy, gdy poprzednio nie było metadanych albo nazwa była zastępcza
+            retry = not what or what[0] == "host/?" or what[0].startswith("pod/")
+            if retry and what and what[4] == 17 and what[0] == "host/?":
+                # UDP: dziś port może mieć inny proces niż nadawca; dowodem są dopiero nowe wysłane bajty
+                retry = first > before_first if what[5] else second > before_second
+            if retry:
+                what = self.describe(orig, reply, live=not closed) or what
+            if what:
+                who, zone, peer, port, proto, sends = what
+                out, into = first - before_first, second - before_second
+                if not sends:
+                    out, into = into, out
+                if out > 0 or into > 0:
+                    # SNI jest z TCP. Przy zamknięciu znanego już połączenia bez nazwy jej nie bierzemy:
+                    # mogła przyjść z ClientHello następnego połączenia o tej samej krotce
+                    if not name and zone == "internet" and proto == 6 and not (closed and key in self.seen):
+                        # zdejmujemy: nazwa należy do tego połączenia, nie do następnego o tej krotce
+                        name = self.names.pop(orig[:4], None)
+                    row = self.rows[(who, zone, name or peer, port, proto)]
+                    row[0] += max(0, out)
+                    row[1] += max(0, into)
+            if closed:
+                self.forget(ident, orig)
+            else:
+                self.seen[key] = (first, second, what, name)
+
+        def flush(self, start, errors):
+            rows = sorted(self.rows.items(), key=lambda item: -sum(item[1]))
+            self.rows = collections.defaultdict(lambda: [0, 0])
+            common = {"ts": int(start), "node": NODE}
+            for (who, zone, peer, port, proto), (out, into) in rows[:MAX_ROWS]:
+                log(**common, kind="flow", who=who, zone=zone, peer=peer, port=port, proto=proto,
+                    tx=out, rx=into)
+            rest = collections.defaultdict(lambda: [0, 0])
+            for (_, zone, *_), (out, into) in rows[MAX_ROWS:]:
+                rest[zone][0] += out
+                rest[zone][1] += into
+            for zone, (out, into) in rest.items():
+                log(**common, kind="flow", who="pozostałe", zone=zone, peer="*", port=0, proto=0,
+                    tx=out, rx=into)
+            log(**common, kind="status", seconds=round(time.time() - start), tracked=len(self.seen),
+                rows=len(rows), **errors)
+
+
+    def netlink(groups):
+        sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 12)
+        sock.setsockopt(socket.SOL_SOCKET, 33, 8 << 20)        # SO_RCVBUFFORCE
+        sock.bind((0, groups))
+        return sock
+
+
+    def main():
+        with open("/proc/sys/net/netfilter/nf_conntrack_acct", encoding="utf-8") as handle:
+            if handle.read().strip() != "1":
+                raise SystemExit("nf_conntrack_acct=0: liczniki bajtów wyłączone")
+        kube, names, sni = Kube(), {}, {"sockets": 0}
+        kube.refresh_nodes()
+        with open("/proc/net/route", encoding="utf-8") as handle:
+            uplink = next(line.split()[0] for line in handle if line.split()[1] == "00000000")
+        threading.Thread(target=sniff_names, args=(["cni0", uplink], names, sni), daemon=True).start()
+        events = netlink(1 << 2)                                # grupa DESTROY
+        dump = netlink(0)
+        dump.settimeout(5)                                      # zgubiony NLMSG_DONE nie zawiesza pętli
+        book = Accounting(kube, names)
+        request = struct.pack("=IHHIIBBH", 20, (1 << 8) | 1, 0x301, 1, 0, 0, 0, 0)
+        started, next_poll, first_poll = time.time(), 0.0, True
+        links = (uplink, "tailscale0")
+        before = interface_bytes(links)
+        counts = collections.Counter()      # lost_events, closed_uncounted
+        uncounted = 0
+
+        def drain(batches=1000):
+            """Przeczytaj czekające zdarzenia zamknięcia; True, gdy kolejka jest pusta."""
+            for _ in range(batches):
+                if not select.select([events], [], [], 0)[0]:
+                    return True
+                try:
+                    data = receive(events)
+                except OSError:
+                    counts["lost_events"] += 1       # przepełniony bufor zdarzeń
+                    continue
+                for _, ident, orig, reply, first, second in parse_messages(data):
+                    if ident:
+                        book.closed(ident, orig, reply, first, second, first_poll, counts)
+            return False
+
+        while True:
+            if time.monotonic() >= next_poll:
+                next_poll = time.monotonic() + POLL
+                kube.refresh_nodes()
+                book.local = local_addresses()
+                book.before, book.procs = book.procs, processes()
+                try:
+                    tcp = socket_bytes()
+                except OSError as error:
+                    tcp = {}
+                    log(kind="error", error=str(error))
+                dump.send(request)
+                alive, done, failed, uncounted = set(), False, None, 0
+                while not done:
+                    try:
+                        data = receive(dump)
+                    except OSError as error:            # reszta zrzutu zostałaby w gnieździe: otwieramy nowe
+                        failed = str(error)
+                        dump.close()
+                        dump = netlink(0)
+                        dump.settimeout(5)
+                        break
+                    for kind, ident, orig, reply, first, second in parse_messages(data):
+                        if kind == -1:
+                            failed = "przerwany (NLM_F_DUMP_INTR)"
+                            continue
+                        if kind in (2, 3):
+                            done, failed = True, first if kind == 2 else failed
+                            break
+                        if not ident:
+                            continue
+                        key, baseline = (ident, orig), first_poll
+                        alive.add(key)
+                        if first is None:
+                            first, second = from_socket(tcp, orig, reply)
+                            if first is None:
+                                uncounted += 1
+                                continue
+                            baseline = baseline or key not in book.seen
+                        if baseline:
+                            book.baseline(ident, orig, reply, first, second)
+                        else:
+                            book.add(ident, orig, reply, first, second, closed=False)
+                # przy starcie czytamy do końca: zdarzenie przeczytane później byłoby liczone od zera
+                emptied = drain(100000 if first_poll else 1000)
+                if failed:
+                    log(kind="error", error=f"zrzut conntrack: {failed}")
+                elif emptied:
+                    book.expire(alive)
+                    first_poll = False
+            if select.select([events], [], [], max(0.0, min(1.0, next_poll - time.monotonic())))[0]:
+                drain()
+            if time.time() - started >= INTERVAL:
+                after = interface_bytes(links)
+                status = {"uncounted": uncounted, "sni_sockets": sni["sockets"], **counts, "if": {
+                    name: {"rx": after[name][0] - before[name][0], "tx": after[name][1] - before[name][1]}
+                    for name in after if name in before}}
+                book.flush(started, status)
+                before = after
+                started = time.time()
+                counts.clear()
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kra-flow
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: kra-flow
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: kra-flow
+      annotations:
+        config-revision: "ca554bd94ead"
+    spec:
+      serviceAccountName: kra-flow
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector:
+        topology.kubernetes.io/zone: kra
+        kubernetes.io/os: linux
+      tolerations:
+        - operator: Exists
+          effect: NoSchedule
+      initContainers:
+        # liczniki bajtów w conntrack; domyślnie wyłączone w jądrze, liczą połączenia otwarte od tej chwili
+        - name: conntrack-acct
+          image: &image docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+          command: [sysctl, -w, net.netfilter.nf_conntrack_acct=1]
+          securityContext:
+            privileged: true
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {memory: 32Mi}
+      containers:
+        - name: flow
+          image: *image
+          command: [python3, -B, /collector/collect.py]
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            # nazwy procesów hosta wymagają odczytu /proc/<pid>/fd spoza profilu kontenera
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN, NET_RAW, SYS_PTRACE, DAC_READ_SEARCH]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests: {cpu: 40m, memory: 48Mi}
+            limits: {cpu: 300m, memory: 160Mi}
+          volumeMounts:
+            - {name: collector, mountPath: /collector, readOnly: true}
+      volumes:
+        - name: collector
+          configMap:
+            name: kra-flow
