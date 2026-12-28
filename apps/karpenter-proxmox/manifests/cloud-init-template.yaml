@@ -128,7 +128,8 @@ stringData:
              && curl -fsSL -m 30 -o /usr/share/keyrings/tailscale-archive-keyring.gpg https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
              && echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] $CACHE/tailscale/ubuntu noble main" > /etc/apt/sources.list.d/tailscale.list \
              && apt-get update -qq && apt-get install -y -qq tailscale; then
-            :
+            # po instalacji źródło wraca na oficjalne (fail-open: późniejszy apt-get update nie zależy od kamil-worker)
+            echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu noble main" > /etc/apt/sources.list.d/tailscale.list
           else
             rm -f /etc/apt/sources.list.d/tailscale.list
             curl -fsSL -o "$TMP/ts-install.sh" https://tailscale.com/install.sh
