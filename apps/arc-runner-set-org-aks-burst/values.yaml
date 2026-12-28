@@ -90,7 +90,8 @@ template:
     # mirrors init container `kubectl get node`/endpoints RBAC
     # (ClusterRole arc-runner-node-reader-mesh-manager + Role
     # arc-runner-cache-reader in apps/arc-runner-set-org/manifests/rbac.yaml).
-    # That init container is dropped entirely below (see note on dind), so
+    # The configure-registry-mirrors init container below is slimmed (no
+    # kubectl, no RBAC, it only probes the zone caches over HTTP), so
     # nothing in this pod needs Kubernetes API access — pods run as the
     # namespace's default ServiceAccount.
     #
@@ -123,38 +124,217 @@ template:
     # retry-on-interruption is needed).
     terminationGracePeriodSeconds: 600
     initContainers:
+      # Tool cache of actions/setup-python, setup-node, setup-go (RUNNER_TOOL_CACHE, default _work/_tool) kept on
+      # the node (hostPath) instead of the pod's emptyDir: a Python/Node/Go version is downloaded from GitHub
+      # release assets once per node, not once per job (~0.8 GB per mesh-manager CI run before). The path stays the
+      # runner's default, so container: jobs get it as /__w/_tool as before (dind mounts the same volume). Runner pods on
+      # one node share it, like a GitHub-hosted image's /opt/hostedtoolcache. This init removes what an
+      # interrupted install left (version dir without its <arch>.complete marker, older than 180 min), keeps the
+      # cache under 4 GiB (oldest installs first, not those in use) and gives files a container: job wrote as root back to the
+      # runner user. It also unpacks the versions the node lacks from the zone's tool cache (cache-pack
+      # toolcache-<zone>, read only, filled from the official releases), so a new node starts warm.
+      # Eviction skips what other pods on the node may be running: installs whose .complete marker is younger than
+      # 2 h and installs with any file read in the last 24 h (atime; the nodes mount with relatime, which updates
+      # atime on a read once it is a day old, so a read in the last 24 h always leaves an atime newer than 24 h).
+      # A marker-less dir counts as interrupted only after 180 min. Under a burst the 4 GiB cap is therefore soft.
+      # TOOLCACHE_LIMIT_MB / TOOLCACHE_TARGET_MB (env) override 4096 / 3072.
+      # SECURITY DECISION (accepted): the cache is shared by all jobs on a node, so a job can plant a tool that a
+      # later job executes. Accepted because this scale set serves only org-owned repos (no fork PRs) and runner
+      # pods are ephemeral; revisit if public/fork-triggered workflows are added.
+      - name: init-toolcache
+        image: ghcr.io/majowka/arc-runner:latest
+        securityContext:
+          runAsUser: 0
+        command:
+          - /bin/sh
+          - -c
+          - |
+            D=/toolcache
+            for m in "$D"/*/*/*; do
+              [ -d "$m" ] || continue
+              [ -f "$m.complete" ] && continue
+              [ -n "$(find "$m" -maxdepth 0 -mmin +180)" ] || continue
+              echo "toolcache: niepelna instalacja, usuwam ${m#$D/}"
+              rm -rf "$m"
+            done
+            # Zone tool cache (cache-pack toolcache-<zone>): unpack the versions this node lacks, so a new node is warm
+            # without GitHub. Only reads; node lookup <= 20 s, index <= 60 s, unpacking <= 5 min, then the job downloads
+            # what is missing as before (fail-open). The index is fetched before the prune below, which keeps what it lists.
+            # AKS: the zone is fixed (cache-pack zone azpl, apps/registry-cache-aks).
+            ZONE=azpl
+            SRV="http://toolcache-${ZONE}.arc-runners.svc.cluster.local:8080/tools"
+            # retries: the network policy of a new pod may take a few seconds to admit it (index fetch failed on the
+            # first try in the E2E test while the runner container reached the server a minute later)
+            rm -f /tmp/toolcache-index
+            curl -sf -m 5 --retry 5 --retry-delay 3 --retry-all-errors --retry-max-time 60 \
+              -o /tmp/toolcache-index "$SRV/index.txt" || rm -f /tmp/toolcache-index
+            LIMIT_MB=${TOOLCACHE_LIMIT_MB:-4096}
+            TARGET_MB=${TOOLCACHE_TARGET_MB:-3072}
+            if [ "$(du -sm "$D" | cut -f1)" -gt "$LIMIT_MB" ]; then
+              for m in $(find "$D" -mindepth 3 -maxdepth 3 -name '*.complete' -mmin +120 -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-); do
+                [ "$(du -sm "$D" | cut -f1)" -le "$TARGET_MB" ] && break
+                a="${m%.complete}"
+                v="${a%/x64}"; v="${v#$D/}"
+                if [ -f /tmp/toolcache-index ] && awk -v t="${v%%/*}" -v v="${v#*/}" '$1 == t && $2 == v {f = 1} END {exit !f}' /tmp/toolcache-index; then
+                  echo "toolcache: ponad ${LIMIT_MB} MB, ${v} jest w cache strefy, zostaje"
+                  continue
+                fi
+                if [ -n "$(find "$a" -type f -amin -1440 | head -n1)" ]; then
+                  echo "toolcache: ponad ${LIMIT_MB} MB, ${a#$D/} czytana w ostatnich 24 h, zostaje"
+                  continue
+                fi
+                echo "toolcache: ponad ${LIMIT_MB} MB, usuwam ${a#$D/}"
+                rm -f "$m"
+                rm -rf "$a"
+              done
+            fi
+            if [ -s /tmp/toolcache-index ]; then
+              export D SRV
+              timeout 300 flock "$D/.seed.lock" sh -c '
+                while read -r t v s; do
+                  # names come from the server: only plain tool/version names, never a path
+                  case "$t" in Python|node|go) ;; *) echo "toolcache: pomijam narzedzie $t"; continue ;; esac
+                  case "$v" in [0-9]*) ;; *) echo "toolcache: pomijam wersje $v"; continue ;; esac
+                  case "$v" in *[!0-9A-Za-z.+-]*|*..*) echo "toolcache: pomijam wersje $v"; continue ;; esac
+                  [ -f "$D/$t/$v/x64.complete" ] && continue
+                  f="$D/.seed.tgz"
+                  if curl -sf -m 280 -o "$f" "$SRV/$t/$v/x64.tar.gz" && [ "$(sha256sum < "$f" | cut -d" " -f1)" = "$s" ]; then
+                    rm -rf "$D/$t/$v/x64" && mkdir -p "$D/$t/$v" \
+                      && tar -xzf "$f" -C "$D/$t/$v" x64 && touch "$D/$t/$v/x64.complete" \
+                      && echo "toolcache: $t $v ze strefy"
+                  else
+                    echo "toolcache: $t $v nie pobrane ze strefy"
+                  fi
+                  rm -f "$f"
+                done < /tmp/toolcache-index
+              ' || echo "toolcache: pobieranie ze strefy przerwane (limit 5 min)"
+            else
+              echo "toolcache: brak serwera strefy ${ZONE:-(strefa wezla nieznana)}, tylko cache wezla"
+            fi
+            find "$D" \( ! -user 1001 -o ! -group 1001 \) -exec chown -h 1001:1001 {} +
+            chown 1001:1001 "$D"
+            echo "toolcache: $(du -sh "$D" | cut -f1) w $D: $(cd "$D" && ls -d */*/*.complete 2>/dev/null | sed 's/\.complete$//' | tr '\n' ' ')"
+        volumeMounts:
+          - name: toolcache
+            mountPath: /toolcache
       - name: init-dind-externals
         image: ghcr.io/majowka/arc-runner:latest
         command: ["cp", "-r", "/home/runner/externals/.", "/home/runner/tmpDir/"]
         volumeMounts:
           - name: dind-externals
             mountPath: /home/runner/tmpDir
-      # configure-registry-mirrors (present in arc-runner-set-org) is
-      # dropped entirely for this variant: it configures dockerd/buildkitd
-      # to mirror through in-cluster registry-cache-${ZONE}.arc-runners.svc
-      # .cluster.local Services, which are only reachable from the on-prem
-      # k3s cluster (different cluster, different cluster-DNS, no
-      # Tailscale/VPN link to this AKS cluster by design). dind below uses
-      # stock defaults instead of a generated daemon.json/buildkitd.toml —
-      # public pulls go straight to the real registries (no
-      # insecure-registries entries needed either, since there's no
-      # internal cache to trust). If registry-cache-style acceleration is
-      # wanted on this cluster later, point daemon.json's
-      # registry-mirrors at mirror.gcr.io directly instead of reintroducing
-      # the in-cluster cache dependency.
+      # cache-pack zone azpl (apps/registry-cache-aks, cache pool in tf-azure):
+      # Docker Hub / gcr / mcr / ecr / apt / PyPI / npm caches as Services in
+      # arc-runners of THIS cluster (ClusterIPs 10.0.250.11-15 in
+      # cache-pack/zones.yaml). Slimmed-down copy of configure-registry-mirrors
+      # from arc-runner-set-org: the zone is fixed (azpl), so no kubectl/RBAC and
+      # no zone label lookup; no MTU override (that is a k3s VPN workaround).
+      # Every cache is optional: dockerd/buildkit fall back to the real
+      # registry when a mirror does not answer, the hook and the dind loops
+      # below only use a cache that answers. Node image pulls (kubelet) do not
+      # go through these caches (AKS nodes take no containerd mirrors).
       # Workflows on builder-org pass `buildkitd-config:
       # /home/runner/.docker/buildx/buildkitd.toml` to setup-buildx-action
-      # (Majowka/mesh-manager#5746). Jobs land on this pool or on-prem
-      # (same runnerScaleSetName + label), and a missing file is a hard
-      # error. Write an intentionally empty config: no mirrors, so buildkit
-      # pulls straight from the real registries like dind does here.
-      - name: write-empty-buildkitd-config
+      # (Majowka/mesh-manager#5746), so that file must always exist.
+      - name: configure-registry-mirrors
         image: ghcr.io/majowka/arc-runner:latest
         command:
           - /bin/sh
           - -c
-          - 'echo "# AKS burst - no registry mirrors (see values.yaml)" > /buildx-config/buildkitd.toml'
+          - |
+            ZONE=azpl
+            NS=arc-runners.svc.cluster.local
+            # Docker Hub mirror only if the cache answers when the pod starts: a dead mirror would make
+            # every pull wait for a timeout (a cache that dies later still falls back on refused connections).
+            MIRRORS_LINE=""
+            if curl -fsS -m 3 -o /dev/null "http://registry-cache-${ZONE}.${NS}:5000/v2/" 2>/dev/null; then
+              MIRRORS_LINE='"registry-mirrors": ["http://registry-cache-'"${ZONE}.${NS}"':5000"],'
+            else
+              echo "cache-pack: registry-cache-${ZONE} does not answer, Docker Hub directly"
+            fi
+            cat > /docker-config/daemon.json <<EOF
+            {
+              ${MIRRORS_LINE}
+              "insecure-registries": [
+                "registry-cache-${ZONE}.${NS}:5000",
+                "registry-cache-gcr-${ZONE}.${NS}:5000",
+                "registry-cache-mcr-${ZONE}.${NS}:5000",
+                "mcr.microsoft.com"
+              ]
+            }
+            EOF
+            cat > /buildx-config/buildkitd.toml <<EOF
+            [registry."docker.io"]
+              mirrors = ["registry-cache-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+
+            [registry."mirror.gcr.io"]
+              mirrors = ["registry-cache-gcr-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-gcr-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+
+            [registry."mcr.microsoft.com"]
+              mirrors = ["registry-cache-mcr-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-mcr-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+
+            [registry."public.ecr.aws"]
+              mirrors = ["registry-cache-ecr-${ZONE}.${NS}:5000"]
+
+            [registry."registry-cache-ecr-${ZONE}.${NS}:5000"]
+              http = true
+              insecure = true
+            EOF
+            # ghcr.io blobs by digest from the zone's layer store (manifests and misses go to ghcr.io).
+            cat >> /buildx-config/buildkitd.toml <<EOF
+
+            [registry."ghcr.io"]
+              mirrors = ["registry-cache-ghcr-${ZONE}-blobs.${NS}:5000"]
+
+            [registry."registry-cache-ghcr-${ZONE}-blobs.${NS}:5000"]
+              http = true
+              insecure = true
+            EOF
+            # PyPI and npm: job-started hook (runner env ACTIONS_RUNNER_HOOK_JOB_STARTED)
+            # writes a proxy URL to GITHUB_ENV only when that proxy answers.
+            cat > /buildx-config/job-started.sh <<'HOOK'
+            #!/bin/bash
+            # cache-pack: PyPI and npm from the azpl proxies. Never fails the job.
+            # Trust model (same as k3s and the toolcache): plain HTTP to a proxy shared by all jobs, so a poisoned package cached by one job would reach later
+            # jobs. Accepted knowingly (decision "1:1 like k3s"); access control for the stores is tracked in gitops#914.
+            [ -n "$GITHUB_ENV" ] || exit 0
+            PYPI_HOST="pypi-cache-azpl.arc-runners.svc.cluster.local"
+            NPM_HOST="npm-cache-azpl.arc-runners.svc.cluster.local"
+            if curl -fsS -m 3 -o /dev/null "http://${PYPI_HOST}:5000/health" 2>/dev/null; then
+              {
+                echo "PIP_INDEX_URL=http://${PYPI_HOST}:5000/index/"
+                echo "PIP_TRUSTED_HOST=${PYPI_HOST}"
+                echo "UV_DEFAULT_INDEX=http://${PYPI_HOST}:5000/index/"
+                echo "UV_INSECURE_HOST=${PYPI_HOST}"
+              } >> "$GITHUB_ENV"
+              echo "cache-pack: PyPI from ${PYPI_HOST}"
+            else
+              echo "cache-pack: ${PYPI_HOST} does not answer, PyPI directly"
+            fi
+            if curl -fsS -m 3 -o /dev/null "http://${NPM_HOST}:4873/-/ping" 2>/dev/null; then
+              echo "NPM_CONFIG_REGISTRY=http://${NPM_HOST}:4873/" >> "$GITHUB_ENV"
+              echo "cache-pack: npm from ${NPM_HOST}"
+            else
+              echo "cache-pack: ${NPM_HOST} does not answer, npm directly"
+            fi
+            exit 0
+            HOOK
+            chmod 0755 /buildx-config/job-started.sh
         volumeMounts:
+          - name: docker-config
+            mountPath: /docker-config
           - name: buildx-config
             mountPath: /buildx-config
       - name: dind
@@ -165,12 +345,12 @@ template:
         # Resource sizing copied from arc-runner-set-org (same source
         # profiling, same container split) — see that file's comments for
         # the full rationale — EXCEPT the CPU request, lowered 2000m -> 1900m
-        # for this AKS pool only. Reason (measured 2026-12-26): D8as_v5 has
-        # 7820m allocatable and DaemonSets request 420m, so 3 runner pods of
-        # 2500m (runner 500m + dind 2000m) = 7920m do not fit (short by
-        # 100m) and only 2 land per node. With 1900m: 3 x 2400m + 420m =
-        # 7620m, so 3 fit (the original 2026-09-30 sizing intent). No CPU
-        # limit is set, so this is only a scheduling weight, not a cap.
+        # for this AKS pool only (gitops#875). Reason (measured 2026-12-26):
+        # D8as_v5 has 7820m allocatable and DaemonSets request 420m, so 3
+        # runner pods of 2500m (runner 500m + dind 2000m) = 7920m do not fit
+        # (short by 100m) and only 2 land per node. With 1900m: 3 x 2400m +
+        # 420m = 7620m, so 3 fit. No CPU limit is set, so this is only a
+        # scheduling weight, not a cap.
         resources:
           requests:
             cpu: "1900m"
@@ -180,20 +360,123 @@ template:
         env:
           - name: DOCKER_GROUP_GID
             value: "123"
-        # No zone-info/registry-cache /etc/hosts probing (that logic reads
-        # /zone-info/zone, written by the dropped init container above) —
-        # dockerd starts with stock config and pulls directly.
+        # daemon.json comes from configure-registry-mirrors (mounted at /etc/docker).
         command:
           - sh
           - -c
           - |
             sleep 3
+            ZONE=azpl
+            NS=arc-runners.svc.cluster.local
+            EXTRA_HOSTS=/tmp/cache-hosts
+            echo "# runner-cache-hosts" > "$EXTRA_HOSTS"
+            # mirror.gcr.io and public.ecr.aws: hosts.toml with the zone cache, kept only
+            # while the cache answers (otherwise every blob waits for a timeout).
+            for pair in "mirror.gcr.io registry-cache-gcr-${ZONE}.${NS}:5000" \
+                        "public.ecr.aws registry-cache-ecr-${ZONE}.${NS}:5000"; do
+              set -- $pair
+              (
+                HOSTS=/etc/docker/certs.d/$1
+                while true; do
+                  if wget -q -T 2 -O /dev/null "http://$2/v2/" 2>/dev/null; then
+                    mkdir -p "$HOSTS"
+                    printf 'server = "https://%s"\n[host."http://%s"]\n  capabilities = ["pull", "resolve"]\n' "$1" "$2" > "$HOSTS/hosts.toml.tmp" && mv "$HOSTS/hosts.toml.tmp" "$HOSTS/hosts.toml"
+                  else
+                    rm -f "$HOSTS/hosts.toml"
+                  fi
+                  sleep 5
+                done
+              ) &
+            done
+            # mcr.microsoft.com and apt mirrors: /etc/hosts entries pointing at the zone caches.
+            MCR_HOST="registry-cache-mcr-${ZONE}.${NS}"
+            MCR_IP=$(getent hosts "$MCR_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
+            if [ -n "$MCR_IP" ] && wget -q --spider --timeout=2 "http://${MCR_HOST}:5000/v2/" 2>/dev/null; then
+              echo "${MCR_IP} mcr.microsoft.com" >> "$EXTRA_HOSTS"
+            fi
+            APT_HOST="apt-cache-${ZONE}.${NS}"
+            APT_IP=$(getent hosts "$APT_HOST" 2>/dev/null | sed 's/[[:space:]].*//')
+            if [ -n "$APT_IP" ] && wget -q --spider --timeout=2 "http://${APT_HOST}:8080/healthz" 2>/dev/null; then
+              for h in archive.ubuntu.com security.ubuntu.com ports.ubuntu.com deb.debian.org security.debian.org; do
+                echo "${APT_IP} ${h}" >> "$EXTRA_HOSTS"
+              done
+              echo "apt-cache: ${APT_HOST} svcIP=${APT_IP}"
+            else
+              echo "apt-cache: no healthy endpoint, direct internet"
+            fi
+            # kubelet regenerates /etc/hosts when it creates another container in the pod: keep re-adding.
+            (
+              while true; do
+                grep -qxF "# runner-cache-hosts" /etc/hosts || cat "$EXTRA_HOSTS" >> /etc/hosts
+                sleep 1
+              done
+            ) &
+            # ghcr.io blob store of the zone (cache-pack zone-azpl-ghcr-blobs.yaml); same loops as arc-runner-set-org. Two loops:
+            # one keeps hosts.toml only while the store answers (a slow upload must
+            # not delay that), one uploads blobs that came from ghcr.io (containerd
+            # label), never layers of local builds. Failures only mean "no cache".
+            GHCR_BLOBS="http://registry-cache-ghcr-${ZONE}-blobs.${NS}:5000"
+            (
+              STORE="$GHCR_BLOBS"
+              HOSTS=/etc/docker/certs.d/ghcr.io
+              while true; do
+                if wget -q -T 2 -O /dev/null "$STORE/healthz" 2>/dev/null; then
+                  mkdir -p "$HOSTS"
+                  printf 'server = "https://ghcr.io"\n[host."%s"]\n  capabilities = ["pull"]\n' "$STORE" > "$HOSTS/hosts.toml.tmp" && mv "$HOSTS/hosts.toml.tmp" "$HOSTS/hosts.toml"
+                else
+                  rm -f "$HOSTS/hosts.toml"
+                fi
+                sleep 5
+              done
+            ) &
+            (
+              STORE="$GHCR_BLOBS"
+              SOCK=/var/run/docker/containerd/containerd.sock
+              BLOBS=/var/lib/docker/containerd/daemon/io.containerd.content.v1.content/blobs/sha256
+              # busybox wget cannot upload binary files
+              command -v curl >/dev/null || apk add -q --no-cache curl
+              while true; do
+                sleep 15
+                # asked every time: the store may have pruned a blob or restarted
+                for d in $(ctr -a "$SOCK" -n moby content ls -q 'labels."containerd.io/distribution.source.ghcr.io"' 2>/dev/null); do
+                  f="$BLOBS/${d#sha256:}"
+                  [ -f "$f" ] || continue
+                  curl -sf -m 5 -I -o /dev/null "$STORE/v2/shelf/blobs/$d" && continue
+                  # at most one upload per blob in 10 min: a full store must not be refilled in a loop
+                  m="/tmp/blob-up/${d#sha256:}"
+                  [ -n "$(find "$m" -mmin -10 2>/dev/null)" ] && continue
+                  loc=$(curl -sf -m 5 -X POST -D - -o /dev/null "$STORE/v2/shelf/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+                  [ -n "$loc" ] || break
+                  # cooldown starts at the attempt, so failed PUTs (413, timeout) also wait 10 min
+                  mkdir -p /tmp/blob-up; touch "$m"
+                  curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && echo "ghcr-blobs: wyslany $d"
+                done
+                # buildkit (buildx docker-container builders) keeps its own content store in the builder's state
+                # volume. Its blobs come from ghcr.io cache imports and from the job's own builds; the store's
+                # prune keeps it within its limit.
+                for f in /var/lib/docker/volumes/buildx_buildkit_*_state/_data/*/content/blobs/sha256/*; do
+                  [ -f "$f" ] || continue
+                  d="sha256:${f##*/}"
+                  curl -sf -m 5 -I -o /dev/null "$STORE/v2/shelf/blobs/$d" && continue
+                  m="/tmp/blob-up/${d#sha256:}"
+                  [ -n "$(find "$m" -mmin -10 2>/dev/null)" ] && continue
+                  loc=$(curl -sf -m 5 -X POST -D - -o /dev/null "$STORE/v2/shelf/blobs/uploads/" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p')
+                  [ -n "$loc" ] || break
+                  mkdir -p /tmp/blob-up; touch "$m"
+                  curl -sf -m 600 -o /dev/null -H 'Content-Type: application/octet-stream' -H 'Expect:' -T "$f" "$STORE$loc&digest=$d" && echo "ghcr-blobs: wyslany (buildkit) $d"
+                done
+              done
+            ) &
             exec dockerd --host=unix:///var/run/docker.sock --group=$DOCKER_GROUP_GID
         volumeMounts:
           - name: dind-sock
             mountPath: /var/run
+          - name: docker-config
+            mountPath: /etc/docker
           - name: work
             mountPath: /home/runner/_work
+          - name: toolcache
+            mountPath: /home/runner/_work/_tool
           # dind daemon mounts the runner externals (node20/node24) so that
           # container-based jobs get them bind-mounted at /__e. Without this,
           # `container:` jobs fail with `/__e/node24/bin/node: no such file or
@@ -220,24 +503,33 @@ template:
             value: /home/runner/.docker/buildx
           - name: DOCKER_CONFIG
             value: /home/runner/_work/.docker
+          - name: ACTIONS_RUNNER_HOOK_JOB_STARTED
+            value: /home/runner/.docker/buildx/job-started.sh
         volumeMounts:
           - name: dind-externals
             mountPath: /home/runner/externals
           - name: work
             mountPath: /home/runner/_work
+          - name: toolcache
+            mountPath: /home/runner/_work/_tool
           - name: dind-sock
             mountPath: /var/run
           - name: buildx-config
             mountPath: /home/runner/.docker/buildx
     volumes:
+      # See init-toolcache: node-shared tool cache, as in arc-runner-set-org.
+      - name: toolcache
+        hostPath:
+          path: /var/lib/arc-runner-toolcache
+          type: DirectoryOrCreate
       - name: dind-sock
         emptyDir: {}
       - name: work
         emptyDir: {}
       - name: dind-externals
         emptyDir: {}
-      # buildx-config holds BUILDX_CONFIG; it only gets an empty
-      # buildkitd.toml (write-empty-buildkitd-config), no mirrors, unlike
-      # arc-runner-set-org.
+      - name: docker-config
+        emptyDir: {}
+      # buildx-config: buildkitd.toml (zone caches) and job-started.sh.
       - name: buildx-config
         emptyDir: {}
