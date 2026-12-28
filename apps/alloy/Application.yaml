@@ -174,7 +174,7 @@ spec:
                 // health checks and debug noise (raw strings: Alloy does not unescape backticks)
                 // kra-flow to liczniki w JSON: pod albo host o nazwie "debug" nie jest szumem
                 stage.match {
-                  selector = `{namespace=~".+", app!="kra-flow"}`
+                  selector = `{namespace=~".+", app!="kra-flow"} !~ "^ci-job "`
                   stage.drop {
                     expression = `(?i)(GET /(healthz|livez|readyz|health)\b|level=debug|\bDEBUG\b)`
                   }
