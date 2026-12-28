@@ -61,6 +61,7 @@ data:
     TAILNET = ipaddress.ip_network("100.64.0.0/10")
     INTERVAL = float(os.environ.get("INTERVAL", "60"))
     POLL = 10
+    WG_PORT = 41641         # port Tailscale na węzłach
     MAX_ROWS = 200          # na węzeł i minutę; reszta trafia do wiersza "pozostałe"
     SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 
@@ -94,6 +95,38 @@ data:
         return data
 
 
+    def stale_tunnel(orig):
+        """Wpis tunelu WireGuard bez licznika (sprzed włączenia nf_conntrack_acct). Sam nie zniknie,
+        bo tunel żyje cały czas, a skasowany odtworzy się z następnym pakietem, już z licznikiem."""
+        source, sport, _, dport, proto = orig
+        return proto == 17 and source.version == 4 and WG_PORT in (sport, dport) and 3478 not in (sport, dport)
+
+
+    def delete_message(orig):
+        """Żądanie IPCTNL_MSG_CT_DELETE dla wpisu UDP o tej krotce."""
+        def attr(kind, payload):
+            return struct.pack("=HH", 4 + len(payload), kind) + payload + bytes(-len(payload) % 4)
+        source, sport, target, dport, proto = orig
+        addresses = attr(1, source.packed) + attr(2, target.packed)
+        ports = attr(1, bytes([proto])) + attr(2, struct.pack("!H", sport)) + attr(3, struct.pack("!H", dport))
+        body = struct.pack("=BBH", socket.AF_INET, 0, 0) + attr(0x8001, attr(0x8001, addresses) + attr(0x8002, ports))
+        return struct.pack("=IHHII", 16 + len(body), (1 << 8) | 2, 0x5, 2, 0) + body
+
+
+    def reset_tunnels(stale):
+        """Liczba skasowanych wpisów."""
+        done = 0
+        try:
+            with netlink(0) as sock:
+                sock.settimeout(5)
+                for orig in stale:
+                    sock.send(delete_message(orig))
+                    done += struct.unpack_from("=i", receive(sock), 16)[0] == 0
+        except OSError as error:
+            log(kind="error", error=f"tunele: {error}")
+        return done
+
+
     def parse_messages(data):
         """(typ, id, orig, reply, bajty_orig, bajty_reply) dla każdego wpisu conntrack."""
         while len(data) >= 16:
@@ -118,6 +151,14 @@ data:
             counter = lambda key: struct.unpack("!Q", attrs(top[key]).get(2, bytes(8)))[0] if key in top else None
             if orig and reply:
                 yield kind, top.get(12), orig, reply, counter(9), counter(10)
+
+
+    def node_zone(labels):
+        """Karpenter nadaje strefę dopiero po chwili; do tego czasu rozpoznajemy węzeł po puli."""
+        zone = labels.get("topology.kubernetes.io/zone")
+        if zone:
+            return zone
+        return "kra" if labels.get("pool") == "kamil-poc" or labels.get("cache") == "kra" else "?"
 
 
     class Kube:
@@ -162,6 +203,18 @@ data:
                     log(kind="error", error=f"pods: {error}")
             return self.pods.get(address)
 
+        def network(self, ip):
+            """(węzeł, strefa) podsieci podów z tym adresem. Nieznana to zwykle nowy węzeł Karpentera:
+            pytamy API od razu (nie częściej niż co minutę), żeby nie zaliczyć ruchu w KRA jako wyjścia."""
+            for attempt in (0, 1):
+                for network, node, zone in self.cidrs:
+                    if ip in network:
+                        return node, zone
+                if attempt or time.monotonic() - self.nodes_at < 60:
+                    return None
+                self.nodes_at = float("-inf")
+                self.refresh_nodes()
+
         def refresh_nodes(self):
             if time.monotonic() - self.nodes_at < 600 and self.cidrs:
                 return
@@ -170,7 +223,7 @@ data:
                 cidrs, ips = [], {}
                 for item in self.get("/api/v1/nodes"):
                     name = item["metadata"]["name"]
-                    zone = item["metadata"]["labels"].get("topology.kubernetes.io/zone", "?")
+                    zone = node_zone(item["metadata"]["labels"])
                     if item["spec"].get("podCIDR"):
                         cidrs.append((ipaddress.ip_network(item["spec"]["podCIDR"]), name, zone))
                     for address in item["status"].get("addresses", []):
@@ -392,10 +445,9 @@ data:
                 who = f"host/{name}"
             zone, peer = "internet", str(remote)
             if remote in PODS:
-                for network, node, node_zone in self.kube.cidrs:
-                    if remote in network:
-                        zone, peer = ("kra" if node_zone == ZONE else "tailscale"), f"pod@{node}"
-                        break
+                if found := self.kube.network(remote):
+                    node, node_zone = found
+                    zone, peer = ("kra" if node_zone == ZONE else "tailscale"), f"pod@{node}"
                 else:
                     zone = "tailscale"
             elif str(remote) in self.kube.node_ips:
@@ -503,6 +555,16 @@ data:
         return sock
 
 
+    def fresh_node(marker="/state/acct-before", uptime="/proc/uptime"):
+        """Węzeł dopiero wstał i liczył od startu: liczniki od zera to ruch, który trzeba policzyć
+        (np. obrazy pobrane przed startem kolektora), a nie historia sprzed pomiaru."""
+        try:
+            with open(marker, encoding="utf-8") as before, open(uptime, encoding="utf-8") as seconds:
+                return before.read().strip() == "1" and float(seconds.read().split()[0]) < 900
+        except (OSError, ValueError, IndexError):
+            return False
+
+
     def main():
         with open("/proc/sys/net/netfilter/nf_conntrack_acct", encoding="utf-8") as handle:
             if handle.read().strip() != "1":
@@ -516,6 +578,7 @@ data:
         dump = netlink(0)
         dump.settimeout(5)                                      # zgubiony NLMSG_DONE nie zawiesza pętli
         book = Accounting(kube, names)
+        fresh = fresh_node()
         request = struct.pack("=IHHIIBBH", 20, (1 << 8) | 1, 0x301, 1, 0, 0, 0, 0)
         started, next_poll, first_poll = time.time(), 0.0, True
         links = (uplink, "tailscale0")
@@ -535,7 +598,7 @@ data:
                     continue
                 for _, ident, orig, reply, first, second in parse_messages(data):
                     if ident:
-                        book.closed(ident, orig, reply, first, second, first_poll, counts)
+                        book.closed(ident, orig, reply, first, second, first_poll and not fresh, counts)
             return False
 
         while True:
@@ -550,7 +613,7 @@ data:
                     tcp = {}
                     log(kind="error", error=str(error))
                 dump.send(request)
-                alive, done, failed, uncounted = set(), False, None, 0
+                alive, done, failed, uncounted, stale = set(), False, None, 0, []
                 while not done:
                     try:
                         data = receive(dump)
@@ -569,12 +632,14 @@ data:
                             break
                         if not ident:
                             continue
-                        key, baseline = (ident, orig), first_poll
+                        key, baseline = (ident, orig), first_poll and not fresh
                         alive.add(key)
                         if first is None:
                             first, second = from_socket(tcp, orig, reply)
                             if first is None:
                                 uncounted += 1
+                                if stale_tunnel(orig):
+                                    stale.append(orig)
                                 continue
                             baseline = baseline or key not in book.seen
                         if baseline:
@@ -583,6 +648,8 @@ data:
                             book.add(ident, orig, reply, first, second, closed=False)
                 # przy starcie czytamy do końca: zdarzenie przeczytane później byłoby liczone od zera
                 emptied = drain(100000 if first_poll else 1000)
+                if stale:
+                    counts["reset_tunnels"] += reset_tunnels(stale)
                 if failed:
                     log(kind="error", error=f"zrzut conntrack: {failed}")
                 elif emptied:
@@ -621,7 +688,7 @@ spec:
       labels:
         app: kra-flow
       annotations:
-        config-revision: "ca554bd94ead"
+        config-revision: "28c0b70eb245"
     spec:
       serviceAccountName: kra-flow
       hostNetwork: true
@@ -637,7 +704,13 @@ spec:
         # liczniki bajtów w conntrack; domyślnie wyłączone w jądrze, liczą połączenia otwarte od tej chwili
         - name: conntrack-acct
           image: &image docker.io/library/python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
-          command: [sysctl, -w, net.netfilter.nf_conntrack_acct=1]
+          # poprzednia wartość mówi kolektorowi, czy węzeł liczył już od startu
+          command:
+            - sh
+            - -c
+            - cat /proc/sys/net/netfilter/nf_conntrack_acct > /state/acct-before && sysctl -w net.netfilter.nf_conntrack_acct=1
+          volumeMounts:
+            - {name: state, mountPath: /state}
           securityContext:
             privileged: true
           resources:
@@ -668,7 +741,10 @@ spec:
             limits: {cpu: 300m, memory: 160Mi}
           volumeMounts:
             - {name: collector, mountPath: /collector, readOnly: true}
+            - {name: state, mountPath: /state, readOnly: true}
       volumes:
+        - name: state
+          emptyDir: {}
         - name: collector
           configMap:
             name: kra-flow
