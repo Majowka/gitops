@@ -1,6 +1,6 @@
 # E2E TEST scale set for the AKS cache (PR #879 + cache-pack zone azpl). Copy of
 # apps/arc-runner-set-org-aks-burst/values.yaml with its OWN scale set name and label
-# (`runs-on: aks-cache-test`), so production jobs (self-hosted, builder-org) never land
+# (`runs-on: [self-hosted, aks-cache-test]`), so production jobs (self-hosted, builder-org) never land
 # here and test jobs never land on production runners. maxRunners 3 = the 3-runners-per-node
 # packing test. Remove this app after the E2E result is recorded in #879.
 # KEEP IN SYNC with arc-runner-set-org-aks-burst while the test runs.
@@ -27,7 +27,7 @@
 # name in the same group.
 #
 # GitHub-side identity otherwise copied from arc-runner-set-org (githubConfigUrl); the production sets pool `runs-on: [self-hosted, builder-org]`
-# across both clusters, this test set does NOT (no scaleSetLabels, see below).
+# across both clusters, this test set uses its own labels [self-hosted, aks-cache-test] (see scaleSetLabels below).
 # "aks-burst" naming elsewhere (Application names, SA names) is kept as
 # named already and unaffected by this fix — only the GitHub-side
 # runnerScaleSetName/runnerGroup identity changes here, not cluster-local
@@ -50,9 +50,11 @@ githubConfigUrl: "https://github.com/majowka"
 githubConfigSecret: "arc-github-secret-org"
 runnerGroup: "arc-org-pool-azure"
 runnerScaleSetName: "aks-cache-test"
-# No scaleSetLabels on purpose (differs from aks-burst, which sets [self-hosted, builder-org]): this temporary set is matched only by `runs-on: aks-cache-test`
-# (the scale set name, ARC default mode). With scaleSetLabels: [aks-cache-test] the E2E jobs stayed queued with no assignment (2026-12-27); this change is the
-# test of whether name-only matching works. The behaviour is not verified yet.
+# Labels in the production style ([self-hosted, <name>]): name-only matching and the single label [aks-cache-test] both left the E2E jobs unassigned
+# (2026-12-27); this tests whether the production form works. Not verified yet.
+scaleSetLabels:
+  - self-hosted
+  - aks-cache-test
 # maxRunners = 12 (2026-11-04). Pool capacity: Spot `burst` is capped by the
 # Azure LowPriorityCores quota (20 vCPU = 2 x D8as_v5 nodes), and the
 # on-demand pool `burstod` (D8as_v5, max 4 nodes, tf-azure#85 + the
