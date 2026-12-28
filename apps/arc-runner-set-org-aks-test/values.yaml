@@ -50,9 +50,11 @@ githubConfigUrl: "https://github.com/majowka"
 githubConfigSecret: "arc-github-secret-org"
 runnerGroup: "arc-org-pool-azure"
 runnerScaleSetName: "aks-cache-test"
-# No scaleSetLabels on purpose (differs from aks-burst, which sets [self-hosted, builder-org]): this temporary set is matched only by `runs-on: aks-cache-test`
-# (the scale set name, ARC default mode). With scaleSetLabels: [aks-cache-test] the E2E jobs stayed queued with no assignment (2026-12-27); this change is the
-# test of whether name-only matching works. The behaviour is not verified yet.
+# Labels in the production style ([self-hosted, <name>]): name-only matching and the single label [aks-cache-test] both left the E2E jobs unassigned
+# (2026-12-27); this tests whether the production form works. Not verified yet.
+scaleSetLabels:
+  - self-hosted
+  - aks-cache-test
 # maxRunners = 12 (2026-11-04). Pool capacity: Spot `burst` is capped by the
 # Azure LowPriorityCores quota (20 vCPU = 2 x D8as_v5 nodes), and the
 # on-demand pool `burstod` (D8as_v5, max 4 nodes, tf-azure#85 + the
