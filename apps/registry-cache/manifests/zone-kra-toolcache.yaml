@@ -84,7 +84,7 @@ spec:
       volumes:
         - name: data
           emptyDir:
-            sizeLimit: 1Gi
+            sizeLimit: 2Gi
         # installs before they are packed (one version at a time)
         - name: staging
           emptyDir:

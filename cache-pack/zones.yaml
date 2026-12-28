@@ -41,8 +41,8 @@ zones:
     skip: [actions_cache]
     karpenter: true  # Karpenter creates this zone's nodes: --check wants every mirror in its cloud-init
     # kamil-worker: ~34 GiB disk (~7 GiB OS + images, measured 2026-12-19). The ghcr layer store prunes down to half
-    # of its limit here (3 GiB free for uploads), so finished data stays at ~22 Gi although the limits add up to 28 Gi.
-    sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 5Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, go: 1Gi, toolcache: 1Gi, ecr: 1Gi, quay: 1Gi, rhel: 1Gi}
+    # of its limit here (3 GiB free for uploads), so finished data stays at ~22 Gi although the limits add up to 29 Gi.
+    sizes: {hub: 4Gi, gcr: 3Gi, mcr: 2Gi, ghcr: 5Gi, ghcr_blobs: 6Gi, apt: 1Gi, pypi: 1Gi, npm: 1Gi, go: 1Gi, toolcache: 2Gi, ecr: 1Gi, quay: 1Gi, rhel: 1Gi}
 
   azpl:
     title: AZPL (AKS aks-azpl-burst)
