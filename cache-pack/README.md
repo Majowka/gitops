@@ -13,6 +13,7 @@ across the VPN to another DC. When the local cache does not answer, the client g
 | mcr | mcr.microsoft.com | runner dockerd (/etc/hosts), buildkit, node containerd | `apps/registry-cache-mcr/manifests/zone-<z>.yaml` |
 | ghcr | ghcr.io (no credentials, token of the client) | node containerd | `apps/registry-cache/manifests/zone-<z>-ghcr.yaml` |
 | ghcr_blobs | ghcr.io layers, filled by the runners | runner dockerd (`certs.d/ghcr.io/hosts.toml`, pull only) and buildkit (`buildkitd.toml` mirror) | `apps/registry-cache/manifests/zone-<z>-ghcr-blobs.yaml` |
+| quay, rhel | quay.io, registry.access.redhat.com (only zones that list the ClusterIP: KRA) | node containerd | `apps/registry-cache/manifests/zone-<z>-quay.yaml`, `zone-<z>-rhel.yaml` |
 | apt | Ubuntu/Debian mirrors | runner pods (/etc/hosts), CoreDNS rewrite | `apps/apt-cache/manifests/zone-<z>.yaml` |
 | actions_cache | GitHub Actions cache (actions/cache, setup-* `cache:`) | patched runner (Majowka/arc-runner `run-with-cache.sh`), only while `/health` answers | `apps/registry-cache/manifests/zone-<z>-actions-cache.yaml` |
 | pypi | pypi.org, files.pythonhosted.org (proxpi) | pip and uv in jobs on the host and in `container:` (PIP_INDEX_URL, UV_DEFAULT_INDEX from the runner's job-started hook via GITHUB_ENV, only while `/health` answers) | `apps/registry-cache/manifests/zone-<z>-pypi.yaml` |
@@ -44,5 +45,6 @@ the zone label from the zone-labeler (ans_playbooks `roles/arc_setup/tasks/regis
   its apt file still carries the `apt-cache-vrtx` alias.
 - PyPI/npm: the `builder-org-fast` runners (no init container) do not get the hook yet. A job that sets its own
   PIP_INDEX_URL / NPM_CONFIG_REGISTRY in `env:` keeps it.
-- Not cached yet: quay.io, registry.k8s.io, registry.access.redhat.com, cgr.dev, public.ecr.aws, Go modules (the proxy
+- Not cached yet: quay.io and registry.access.redhat.com outside KRA (and on `kamil-worker`, until ans_inventory has the
+  mirrors), registry.k8s.io, cgr.dev, Go modules (the proxy
   runs but no runner points at it yet), GitHub release downloads other than the setup-* tool versions in `toolcache/want.json`.
