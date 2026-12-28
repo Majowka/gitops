@@ -173,7 +173,7 @@ template:
           - |
             cat > /hooks/job-started.sh <<'HOOK'
             #!/bin/bash
-            wf=${GITHUB_WORKFLOW//\\/\\\\}; wf=${wf//\"/\\\"}; wf=${wf//[$'\r\n']/ }  # logfmt value
+            wf=${GITHUB_WORKFLOW//\\/\\\\}; wf=${wf//\"/\\\"}; wf=${wf//$'\r'/\\r}; wf=${wf//$'\n'/\\n}  # logfmt value
             printf 'ci-job repo="%s" workflow="%s" ghjob="%s" run="%s"\n' "$GITHUB_REPOSITORY" "$wf" "$GITHUB_JOB" "$GITHUB_RUN_ID" 2>/dev/null >/proc/1/fd/1 || true
             exit 0
             HOOK

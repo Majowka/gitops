@@ -282,7 +282,7 @@ template:
             #!/bin/bash
             # cache-pack: PyPI and npm from the zone's proxies (gitops apps/arc-runner-set-org). Never fails the job.
             # One line in the pod log links the runner pod to its job (Grafana "KRA: ruch", gitops alloy keeps it).
-            wf=${GITHUB_WORKFLOW//\\/\\\\}; wf=${wf//\"/\\\"}; wf=${wf//[$'\r\n']/ }  # logfmt value
+            wf=${GITHUB_WORKFLOW//\\/\\\\}; wf=${wf//\"/\\\"}; wf=${wf//$'\r'/\\r}; wf=${wf//$'\n'/\\n}  # logfmt value
             printf 'ci-job repo="%s" workflow="%s" ghjob="%s" run="%s"\n' "$GITHUB_REPOSITORY" "$wf" "$GITHUB_JOB" "$GITHUB_RUN_ID" 2>/dev/null >/proc/1/fd/1 || true
             ZONE="@@ZONE@@"
             [ "$ZONE" = "none" ] && exit 0
