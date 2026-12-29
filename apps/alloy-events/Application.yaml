@@ -69,6 +69,8 @@ spec:
               cpu: 50m
               memory: 32Mi
         alloy:
+          # queue_config.block_on_overflow w loki.write jest eksperymentalne w Alloy 1.x.
+          stabilityLevel: experimental
           clustering:
             enabled: false
           extraEnv:
@@ -142,6 +144,11 @@ spec:
               loki.write "own" {
                 endpoint {
                   url = sys.env("LOKI_OWN_URL") + "/loki/api/v1/push"
+
+                  // Awaria wlasnego Lokiego nie moze zablokowac zapisu do Cloud (wspolny fan-out): przy pelnej kolejce eventy do own sa gubione.
+                  queue_config {
+                    block_on_overflow = false
+                  }
 
                   basic_auth {
                     username = sys.env("LOKI_OWN_USER")
