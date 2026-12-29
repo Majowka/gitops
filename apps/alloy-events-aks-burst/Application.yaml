@@ -78,6 +78,21 @@ spec:
                 secretKeyRef:
                   name: grafana-cloud-alloy
                   key: ALLOY_TOKEN
+            - name: LOKI_OWN_URL
+              valueFrom:
+                secretKeyRef:
+                  name: loki-own-alloy
+                  key: LOKI_OWN_URL
+            - name: LOKI_OWN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: loki-own-alloy
+                  key: LOKI_OWN_USER
+            - name: LOKI_OWN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: loki-own-alloy
+                  key: LOKI_OWN_PASSWORD
           resources:
             requests:
               cpu: 10m
@@ -93,7 +108,7 @@ spec:
               }
 
               loki.process "events" {
-                forward_to = [loki.write.events.receiver]
+                forward_to = [loki.write.events.receiver, loki.write.own.receiver]
 
                 stage.static_labels {
                   values = {
@@ -110,6 +125,18 @@ spec:
                   basic_auth {
                     username = sys.env("LOKI_USER")
                     password = sys.env("ALLOY_TOKEN")
+                  }
+                }
+              }
+
+              // Rownolegle do wlasnego Lokiego (loki-sysclay): eventy (OOMKilled, Evicted...) przetrwaja blokade logow Grafana Cloud.
+              loki.write "own" {
+                endpoint {
+                  url = sys.env("LOKI_OWN_URL") + "/loki/api/v1/push"
+
+                  basic_auth {
+                    username = sys.env("LOKI_OWN_USER")
+                    password = sys.env("LOKI_OWN_PASSWORD")
                   }
                 }
               }
