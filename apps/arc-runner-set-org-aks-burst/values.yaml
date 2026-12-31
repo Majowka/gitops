@@ -50,12 +50,14 @@ runnerScaleSetName: "k3s-arc-org"
 scaleSetLabels:
   - self-hosted
   - builder-org
-# maxRunners = 12 (2026-11-04). Pool capacity: Spot `burst` is capped by the
+# maxRunners = 25 (2026-12-31; was 12 from 2026-11-04). Pool capacity: Spot `burst` is capped by the
 # Azure LowPriorityCores quota (20 vCPU = 2 x D8as_v5 nodes), and the
-# on-demand pool `burstod` (D8as_v5, max 4 nodes, tf-azure#85 + the
+# on-demand pool `burstod` (D8as_v5, max 8 nodes since tf-azure#89 = DASv5 quota 64 vCPU, tf-azure#85 + the
 # cluster-autoscaler priority expander in kube-system) takes over when Spot
 # cannot scale. ~3 runners (~2.5 vCPU each) fit per D8as_v5 node, so
-# 12 runners = 4 nodes, matching the burstod max-count. Verified live on
+# 25 runners = 9 nodes (2 Spot + 7 on-demand) of 10 possible (2 Spot + 8 on-demand = 30 slots). CPU requests are the
+# binding limit (runner 500m + dind 1900m = 2.4 vCPU, 3 per node = 7.2 of ~7.8 allocatable; measured 2026-12-31).
+# Watch the cache node (B2ms, memory ~97%): more runners = more cache traffic. Verified live on
 # 2026-11-04: a Spot scale-up rejected with 409 (quota) was followed by a
 # burstod 0->1 scale-up and the node was Ready ~65 s later.
 # History: was 24, capped to 6 on 2026-10-01 while quota was the only
@@ -68,7 +70,7 @@ scaleSetLabels:
 # arrangement. Whether a given job lands on-prem or on AKS is not
 # controlled by this config.
 minRunners: 0
-maxRunners: 12
+maxRunners: 25
 containerMode: {}
 # Default ClusterFirst dnsPolicy (unchanged from arc-runner-set-org) — AKS
 # has its own working cluster DNS, no on-prem CoreDNS/SERVFAIL history here.
