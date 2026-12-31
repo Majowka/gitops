@@ -42,10 +42,6 @@ spec:
       kind: CustomResourceDefinition
       jqPathExpressions:
         - .spec.conversion.webhook.clientConfig.caBundle
-    - group: triggers.tekton.dev
-      kind: ClusterInterceptor
-      jqPathExpressions:
-        - .spec.clientConfig.caBundle
   syncPolicy:
     automated:
       prune: true
