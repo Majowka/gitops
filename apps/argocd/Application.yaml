@@ -19,7 +19,7 @@ spec:
     chart: argo-cd
     # TYMCZASOWO 10.20.2 = wersja żywa w klastrze (ArgoCD 3.6.3): sync przenoszący pody kontrolne ma zmienić tylko
     # affinity, bez upgrade'u. Upgrade do 10.20.12 (3.6.6) osobnym PR-em po przeniesieniu.
-    targetRevision: "10.20.2"
+    targetRevision: "10.21.2"
     helm:
       releaseName: argocd
       values: |
