@@ -105,18 +105,22 @@ template:
         operator: Equal
         value: spot
         effect: NoSchedule
-    # Hostname spread kept (still meaningful: avoid stacking every runner
-    # pod on one node). The zone-based constraint from arc-runner-set-org
-    # (maxSkew=3 across topology.kubernetes.io/zone={vrtx,ldc,azpl}) is
-    # dropped: that skew value and its rationale are tied to our 3 on-prem
-    # DC zones, which don't apply to a single-cloud AKS node pool.
-    topologySpreadConstraints:
-      - maxSkew: 1
-        topologyKey: kubernetes.io/hostname
-        whenUnsatisfiable: ScheduleAnyway
-        labelSelector:
-          matchLabels:
-            app.kubernetes.io/part-of: gha-runner-scale-set
+    # Pack runners onto few nodes (changed 2026-12-31). The old soft hostname
+    # spread (maxSkew 1, ScheduleAnyway) put ONE runner per node after every
+    # peak (5 runners on 6 nodes, ~1.7 USD/h idle on on-demand nodes) and kept
+    # the autoscaler from removing nodes. Runner = 2.4 vCPU requests, 3 fit per
+    # D8as_v5. Soft preference only: affects where NEW pods go, never moves or
+    # evicts a running runner (no job is killed). The zone-based constraint of
+    # arc-runner-set-org is irrelevant for a single-cloud AKS pool.
+    affinity:
+      podAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/part-of: gha-runner-scale-set
     # terminationGracePeriodSeconds below is for graceful pod shutdown
     # (e.g. controller-initiated scale-down) — it does NOT apply to Spot
     # eviction. Azure gives Spot VMs ~30s eviction notice, not 600s; a
