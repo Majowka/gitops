@@ -16,7 +16,13 @@ chart 0.7.2, app v0.17.0). Testowy klaster PVE `KRA-PROXMOXC-03` (region `kra`),
 | Secret (kube-system) | Klucze | Źródło |
 |---|---|---|
 | `karpenter-provider-proxmox` | `config.yaml` (`clusters: [{url, token_id, token_secret, region: kra, insecure: true}]`) | `/kra/kamil-karpenter` (`API_HOST`, `API_TOKEN_ID`, `API_TOKEN`) |
-| `karpenter-template-values` | `K3sURL`, `K3sToken` (agent-token), `K3sVersion`, `TsAuthKey` | master k3s, `/tailscale/AUTH_KEY` |
+| `karpenter-template-values` | `K3sURL`, `K3sURLFallback`, `K3sToken` (agent-token), `K3sVersion`, `TsAuthKey` | master k3s, `/tailscale/AUTH_KEY` |
+
+`K3sURL` wskazuje lokalnego mastera w KRA (`kamil-master-kra1`, tylko apiserver bez etcd, adres Tailscale z Endpointów),
+żeby watch podów kontrolera NetworkPolicy każdego węzła nie szedł po WAN. Nowy węzeł zna przy starcie tylko ten jeden adres,
+więc `join-k3s.sh` sprawdza `K3sURL/ping` i przy braku odpowiedzi używa `K3sURLFallback` (master poza KRA, np. sysc2).
+Po dołączeniu agent sam dostaje listę masterów i przełącza się przy awarii, ale nie wraca na kra1 po jego powrocie
+(restart `k3s-agent` na węzłach stałych).
 
 Sekrety są ręczne, bo ESO/ExternalSecret nie jest jeszcze zainstalowany w klastrze; po jego wdrożeniu zastąpić je ExternalSecret.
 Zmiany tylko przez PR. Test: pod z `nodeSelector: {pool: kamil-poc}` (wymusza węzeł z tej puli) ->
