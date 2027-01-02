@@ -287,9 +287,19 @@ template:
             ZONE="@@ZONE@@"
             [ "$ZONE" = "none" ] && exit 0
             [ -n "$GITHUB_ENV" ] || exit 0
+            # Four tries, 3 s each, 2 s apart (18 s, longer than the 9-14 s stalls seen): one stalled answer (KRA 2026-12-28: pypi-cache-kra did not answer for
+            # 9-14 s during request bursts) must not send the whole job's pip to the internet. A proxy that is really
+            # down costs the job at most ~18 s once.
+            probe() {
+              for _try in 1 2 3 4; do
+                curl -fsS -m 3 -o /dev/null "$1" 2>/dev/null && return 0
+                [ "$_try" -lt 4 ] && sleep 2
+              done
+              return 1
+            }
             PYPI_HOST="pypi-cache-${ZONE}.arc-runners.svc.cluster.local"
             NPM_HOST="npm-cache-${ZONE}.arc-runners.svc.cluster.local"
-            if curl -fsS -m 3 -o /dev/null "http://${PYPI_HOST}:5000/health" 2>/dev/null; then
+            if probe "http://${PYPI_HOST}:5000/health"; then
               {
                 echo "PIP_INDEX_URL=http://${PYPI_HOST}:5000/index/"
                 echo "PIP_TRUSTED_HOST=${PYPI_HOST}"
@@ -300,7 +310,7 @@ template:
             else
               echo "cache-pack: ${PYPI_HOST} does not answer, PyPI directly"
             fi
-            if curl -fsS -m 3 -o /dev/null "http://${NPM_HOST}:4873/-/ping" 2>/dev/null; then
+            if probe "http://${NPM_HOST}:4873/-/ping"; then
               echo "NPM_CONFIG_REGISTRY=http://${NPM_HOST}:4873/" >> "$GITHUB_ENV"
               echo "cache-pack: npm from ${NPM_HOST}"
             else
